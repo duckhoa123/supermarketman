@@ -210,8 +210,7 @@ export default function MenuItems() {
 
       {viewing && (
         <RecipeView base={base} itemId={viewing} onClose={() => setViewing(null)}
-          onEditRecipe={() => { setRecipeFor(viewing); setViewing(null); }}
-          onEditItem={byId[viewing] ? () => { setEditing(byId[viewing]); setViewing(null); } : undefined} />
+          onEdit={() => { setRecipeFor(viewing); setViewing(null); }} />
       )}
 
       {editing && (

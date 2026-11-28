@@ -5,8 +5,8 @@ import { Dialog } from "./PosDialogs";
 import StepGuide from "./StepGuide";
 
 /** A menu item's or prep item's recipe to read: what goes in and what each costs, how to make it, and the total. */
-export default function RecipeView({ base, itemId, onClose, onEditRecipe, onEditItem }: {
-  base: string; itemId: string; onClose: () => void; onEditRecipe: () => void; onEditItem?: () => void;
+export default function RecipeView({ base, itemId, onClose, onEdit }: {
+  base: string; itemId: string; onClose: () => void; onEdit: () => void;
 }) {
   const { data: r, error } = useApi<RecipeDetail>(`${base}/recipes/${itemId}`);
   const steps = (r?.recipe_notes ?? "").split(/\n+/).map((s) => s.replace(/^\s*(\d+[.)]|[-•*])\s*/, "").trim()).filter(Boolean);
@@ -21,8 +21,7 @@ export default function RecipeView({ base, itemId, onClose, onEditRecipe, onEdit
   return (
     <Dialog title={title} onClose={onClose} width="min(1000px, 100%)"
       footer={<div className="row" style={{ marginLeft: "auto" }}>
-        {onEditItem && !r?.is_prep && <button className="btn" onClick={onEditItem}>Edit item</button>}
-        <button className="btn primary" onClick={onEditRecipe}>{r?.lines.length ? "Edit recipe" : "+ Add recipe"}</button>
+        <button className="btn primary" onClick={onEdit}>Edit</button>
       </div>}>
       {error && <p className="error">{error}</p>}
       {!r ? <p className="muted">Loading…</p> : (
@@ -56,7 +55,7 @@ export default function RecipeView({ base, itemId, onClose, onEditRecipe, onEdit
             </section>
             <section>
               <h3 className="rv-h">How to make it</h3>
-              {steps.length === 0 ? <p className="muted">No method written yet. Add the steps in Edit recipe.</p> : (
+              {steps.length === 0 ? <p className="muted">No method written yet. Add the steps with Edit.</p> : (
                 <ol className="rv-steps">{steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
               )}
               {r.allergen_notes && <div className="rv-box"><strong>Allergens</strong><span>{r.allergen_notes}</span></div>}
