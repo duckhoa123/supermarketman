@@ -33,7 +33,7 @@ export default function RecipeView({ base, itemId, onClose, onEditRecipe, onEdit
           <div className="rv-meta">
             <span className="dish-pill">{r.is_prep ? `${r.category ? `${r.category} · ` : ""}Prep item` : `${r.category || "Menu"} · Menu item`}</span>
             {!r.is_prep && r.price_cents > 0 && <span className="rv-price">{money(r.price_cents)}</span>}
-            {r.prep_minutes ? <span className="rv-price">{r.prep_minutes} min</span> : null}
+            {r.prep_minutes ? <span className="rv-price">{r.prep_minutes < 60 ? `${r.prep_minutes} min` : `${Math.floor(r.prep_minutes / 60)} h${r.prep_minutes % 60 ? ` ${r.prep_minutes % 60} min` : ""}`}</span> : null}
             {r.recipe_status === "development" && <span className="dish-pill is-dev">In development</span>}
             <label className="rv-make">Make
               <input className="input" type="number" min={1} step={1} value={make} onChange={(e) => setMake(e.target.value)} aria-label={r.is_prep ? "Batches" : "Plates"} />

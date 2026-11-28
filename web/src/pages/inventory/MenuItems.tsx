@@ -14,6 +14,19 @@ type Filter = "all" | "over" | "none";
 
 /** What you sell: every dish with its price, recipe, plate cost, food cost % and margin. Add, edit and delete
  * dishes (in Clover too, when it's connected), and open each dish's recipe. */
+/** 20 → "20 min", 240 → "4 h", 90 → "1 h 30 min" */
+const minutes = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
+const CLOCK = (
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+    <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
+  </svg>
+);
+const BOWL = (
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M3 12h18a9 9 0 0 1-18 0Z" /><path d="M9 8c0-1.5 1-2 1-3.5M13 8c0-1.5 1-2 1-3.5" /><path d="M9 21h6" />
+  </svg>
+);
+
 export default function MenuItems() {
   const { location } = useApp();
   const base = `/locations/${location.id}`;
@@ -139,14 +152,14 @@ export default function MenuItems() {
                     : <span className="dish-initial" aria-hidden>{pr.name.trim().charAt(0).toUpperCase()}</span>}
                 </div>
                 <div className="dish-body">
-                  <span className="dish-pill">{pr.category ? `${pr.category} · ` : ""}Prep item{pr.recipe_status === "development" ? " · In development" : ""}</span>
+                  <span className="dish-pill">{pr.category && pr.category.toLowerCase() !== "prep" ? `${pr.category} · ` : ""}Prep item{pr.recipe_status === "development" ? " · In development" : ""}</span>
                   <h3 className="dish-name">{pr.name}</h3>
                   <p className="dish-desc">{pr.description || (pr.has_recipe ? `${pr.ingredients} ingredient${pr.ingredients === 1 ? "" : "s"}` : "No recipe yet")}</p>
                 </div>
                 <div className="dish-foot">
-                  <span>Yield {qty(pr.batch_qty)} {pr.unit === "l" ? "L" : pr.unit ?? ""}</span>
-                  <span>{pr.prep_minutes ? `${pr.prep_minutes} min` : pr.batch_cost_cents != null ? `Batch ${money(pr.batch_cost_cents)}` : ""}</span>
-                  <span>{pr.stock_qty != null ? `${qty(pr.stock_qty)} ${pr.unit === "l" ? "L" : pr.unit ?? ""} made` : "Made fresh"}</span>
+                  <span className="dish-fact">{CLOCK}{pr.prep_minutes ? minutes(pr.prep_minutes) : <span className="faint">– min</span>}</span>
+                  <span className="dish-fact">{BOWL}Yield {qty(pr.batch_qty)} {pr.unit === "l" ? "L" : pr.unit ?? ""}</span>
+                  <span>{pr.recipe_status === "development" ? "In development" : "Active"}</span>
                 </div>
               </button>
             ))}
@@ -196,8 +209,8 @@ export default function MenuItems() {
                   <p className="dish-desc">{r.description || " "}</p>
                 </div>
                 <div className="dish-foot">
+                  <span className="dish-fact">{CLOCK}{r.prep_minutes ? minutes(r.prep_minutes) : <span className="faint">– min</span>}</span>
                   <span>{money(r.price_cents)}</span>
-                  <span>{r.has_recipe ? `Plate ${money(r.plate_cost_cents)}` : ""}</span>
                   <span className={r.food_cost_pct != null ? pctClass(r.food_cost_pct, r.target_pct) : "muted"}>
                     {r.food_cost_pct != null ? `${r.food_cost_pct}% cost` : r.has_recipe ? "Recipe set" : "No recipe"}
                   </span>

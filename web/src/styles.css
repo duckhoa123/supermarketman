@@ -1274,3 +1274,6 @@ button.mi-stat:hover { border-color: var(--basil); }
 .dish-pill.is-dev { background: var(--oil-tint); color: var(--ink); }
 .ed-cost-body .spread { align-items: center; }
 .ed-cost-body .input, .ed-cost-body .select { padding: 4px 8px; }
+.dish-fact { display: inline-flex; align-items: center; gap: 6px; }
+.dish-fact svg { flex: none; }
+.dish-foot .faint { opacity: 0.6; }
