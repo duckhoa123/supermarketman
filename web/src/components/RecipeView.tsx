@@ -5,8 +5,8 @@ import { pctClass } from "./RecipeEditor";
 import { Dialog } from "./PosDialogs";
 
 /** A menu item's recipe to read: what goes in (scaled to how many plates), how to make it, and what it costs. */
-export default function RecipeView({ base, itemId, onClose, onEditRecipe, onEditItem, onMake }: {
-  base: string; itemId: string; onClose: () => void; onEditRecipe: () => void; onEditItem?: () => void; onMake?: () => void;
+export default function RecipeView({ base, itemId, onClose, onEditRecipe, onEditItem }: {
+  base: string; itemId: string; onClose: () => void; onEditRecipe: () => void; onEditItem?: () => void;
 }) {
   const { data: r, error } = useApi<RecipeDetail>(`${base}/recipes/${itemId}`);
   const [make, setMake] = useState("1");
@@ -23,7 +23,6 @@ export default function RecipeView({ base, itemId, onClose, onEditRecipe, onEdit
   return (
     <Dialog title={title} onClose={onClose} width="min(1000px, 100%)"
       footer={<div className="row" style={{ marginLeft: "auto" }}>
-        {onMake && <button className="btn" onClick={onMake}>Made a batch</button>}
         {onEditItem && !r?.is_prep && <button className="btn" onClick={onEditItem}>Edit item</button>}
         <button className="btn primary" onClick={onEditRecipe}>{r?.lines.length ? "Edit recipe" : "+ Add recipe"}</button>
       </div>}>

@@ -285,30 +285,3 @@ export function RecipeEditor({ base, itemId, stock, onClose, onSaved, onDelete, 
     </Dialog>
   );
 }
-
-export function MakeDialog({ base, prep, onClose, onDone }: {
-  base: string; prep: { id: string; name: string; unit: string | null; batch_qty: number }; onClose: () => void; onDone: (m: string) => void;
-}) {
-  const [batches, setBatches] = useState("1");
-  const [error, setError] = useState("");
-  async function make() {
-    const n = Number(batches);
-    if (!(n > 0)) return setError("How many batches?");
-    try {
-      const r = await api<{ made: number; unit: string | null }>(`${base}/inventory/prep/${prep.id}/make`, { method: "POST", body: { batches: n } });
-      onDone(`Made ${qty(r.made)} ${r.unit ?? ""} of ${prep.name}. Its ingredients came out of stock.`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't record it.");
-    }
-  }
-  return (
-    <Dialog title={`Made ${prep.name}`} onClose={onClose} narrow
-      footer={<div className="row" style={{ marginLeft: "auto" }}><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => void make()}>Record it</button></div>}>
-      <label className="row">How many batches?
-        <input className="input num-in" inputMode="decimal" value={batches} onChange={(e) => setBatches(e.target.value)} autoFocus />
-      </label>
-      <p className="small muted">{qty(Number(batches) * prep.batch_qty || 0)} {prep.unit ?? ""} goes into stock, and its ingredients come out. From then on, sales use the {prep.name} you keep.</p>
-      {error && <p className="small error">{error}</p>}
-    </Dialog>
-  );
-}

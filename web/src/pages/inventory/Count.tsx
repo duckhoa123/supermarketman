@@ -35,8 +35,8 @@ export default function CountPanel() {
 
   const data = onHand.data;
   // Every inventory item can be counted; counting one with no amount yet gives it its first amount. Prep items
-  // that aren't kept as stock (made to order) are left off.
-  const countable = useMemo(() => (data?.items ?? []).filter((i) => !(i.is_prep && i.stock_qty == null)), [data]);
+  // aren't stocked on their own (sales take their ingredients through the recipe), so they're left off.
+  const countable = useMemo(() => (data?.items ?? []).filter((i) => !i.is_prep), [data]);
   const inArea = (area: string) => countable.filter((i) =>
     area === EVERYTHING || (area === NO_AREA ? !i.storage_area_id : i.storage_area_id === area));
 

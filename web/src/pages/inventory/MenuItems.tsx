@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react";
 import { ItemDialog, Dialog } from "../../components/PosDialogs";
-import { MakeDialog, pctClass, RecipeEditor } from "../../components/RecipeEditor";
+import { pctClass, RecipeEditor } from "../../components/RecipeEditor";
 import { useApp } from "../../context";
 import MenuImport from "../../components/MenuImport";
 import NewPrep from "../../components/NewPrep";
 import RecipeView from "../../components/RecipeView";
 import { useApi } from "../../hooks";
 import { API_URL, api, type InventoryItem } from "../../lib/api";
-import { money, qty, type MenuCost, type OnHand, type PrepCost, type RecipeReport } from "../../lib/inventory";
+import { money, qty, type MenuCost, type OnHand, type RecipeReport } from "../../lib/inventory";
 
 type SortKey = "name" | "price" | "plate" | "pct" | "margin" | "sold" | "change";
 type Filter = "all" | "over" | "none";
@@ -44,7 +44,6 @@ export default function MenuItems() {
   const [viewing, setViewing] = useState<string | null>(null);
   const [kind, setKind] = useState<"menu" | "prep">("menu");
   const [newPrep, setNewPrep] = useState(false);
-  const [making, setMaking] = useState<PrepCost | null>(null);
   const [layout, setLayout] = useState<"cards" | "table">(() => {
     try { return localStorage.getItem("pass.menu.layout") === "table" ? "table" : "cards"; } catch { return "cards"; }
   });
@@ -279,7 +278,6 @@ export default function MenuItems() {
 
       {viewing && (
         <RecipeView base={base} itemId={viewing} onClose={() => setViewing(null)}
-          onMake={d.prep.some((p) => p.id === viewing && p.has_recipe) ? () => { setMaking(d.prep.find((p) => p.id === viewing) ?? null); setViewing(null); } : undefined}
           onEditRecipe={() => { setRecipeFor(viewing); setViewing(null); }}
           onEditItem={byId[viewing] ? () => { setEditing(byId[viewing]); setViewing(null); } : undefined} />
       )}
@@ -293,10 +291,6 @@ export default function MenuItems() {
         <RecipeEditor base={base} itemId={recipeFor} stock={onHand.data.items} onClose={() => setRecipeFor(null)} categories={categories}
           onDelete={byId[recipeFor] ? () => { const it = byId[recipeFor]; setRecipeFor(null); void remove([it]); } : undefined}
           onSaved={(m) => { setRecipeFor(null); setNotice(m); void reload(); }} />
-      )}
-      {making && (
-        <MakeDialog base={base} prep={{ id: making.id, name: making.name, unit: making.unit, batch_qty: making.batch_qty }}
-          onClose={() => setMaking(null)} onDone={(m) => { setMaking(null); setNotice(m); void reload(); }} />
       )}
       {settings && (
         <CostSettings base={base} food={d.target_food_cost_pct} drinks={d.target_beverage_cost_pct}

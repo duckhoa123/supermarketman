@@ -324,25 +324,6 @@ async def adjust(body: AdjustIn, location: Location = Depends(require_manager),
     return {"ok": True, "stock_qty": item.stock_qty, "value_cents": mv.value_cents if mv else 0}
 
 
-class MakeIn(BaseModel):
-    batches: float = Field(gt=0, le=1000)
-
-
-@router.post("/inventory/prep/{item_id}/make")
-async def make_prep(item_id: str, body: MakeIn, location: Location = Depends(require_location),
-                    user: AuthUser = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    """The kitchen made a batch of a prep item: its ingredients come out of stock and the prep goes in."""
-    item = await _item(session, location, item_id)
-    try:
-        out = await inv.make_batches(session, location, item, body.batches, user.id)
-    except inv.InventoryError as exc:
-        raise _422(exc) from exc
-    await session.commit()
-    if not await _manager(session, user, location):
-        out.pop("cost_cents", None)
-    return out
-
-
 # --- Storage areas ------------------------------------------------------------------------------------------------
 
 

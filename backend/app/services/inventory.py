@@ -374,8 +374,9 @@ class Costing:
         return plate
 
     def explode(self, item_id: str, n: float, seen: frozenset = frozenset()) -> dict[str, float]:
-        """What n plates (or batches) take out of stock: raw ingredients, through prep items that aren't kept as
-        stock of their own. In each ingredient's count unit."""
+        """What n plates (or batches) take out of stock: raw ingredients, through the recipes of any prep items
+        (prep isn't stocked on its own; its batch size says how much one recipe makes). In each ingredient's count
+        unit."""
         out: dict[str, float] = {}
         if item_id in seen or len(seen) > MAX_DEPTH:
             return out
@@ -385,7 +386,7 @@ class Costing:
             if ing is None or c.stock_qty is None:
                 continue
             amount = c.stock_qty * n
-            if is_prep(ing) and ing.stock_qty is None and self.has_recipe(ing.id):
+            if is_prep(ing) and self.has_recipe(ing.id):
                 for k, v in self.explode(ing.id, amount / ing.batch_qty, seen | {item_id}).items():
                     out[k] = out.get(k, 0.0) + v
             else:
@@ -480,30 +481,6 @@ def _uses(costing: Costing, item_id: str, target: str, depth: int = 0) -> bool:
         if ln.ingredient_id == target or _uses(costing, ln.ingredient_id, target, depth + 1):
             return True
     return False
-
-
-async def make_batches(session: AsyncSession, location: Location, prep: Item, batches: float,
-                       user_id: str | None) -> dict:
-    """The kitchen makes prep: its ingredients come out of stock, and the prep item goes in at what it cost."""
-    if not is_prep(prep):
-        raise InventoryError(f"{prep.name} isn't a prep item: give it a batch size first")
-    costing = await load_costing(session, location)
-    if not costing.has_recipe(prep.id):
-        raise InventoryError(f"{prep.name} has no recipe yet")
-    source = f"prep:{prep.id}:{utcnow().isoformat(timespec='seconds')}"
-    used = 0
-    for ln in costing.lines[prep.id]:
-        c = costing.cost_line(ln)
-        if c.ingredient is None or c.stock_qty is None:
-            continue
-        mv = await record(session, c.ingredient, "prep", -c.stock_qty * batches, source=source, user_id=user_id,
-                          note=f"Used to make {batches:g} × {prep.name}")
-        used -= mv.value_cents
-    made = prep.batch_qty * batches
-    await record(session, prep, "prep", made, unit_cost=used / made if made else None, source=source,
-                 user_id=user_id, note=f"Made {batches:g} batch{'es' if batches != 1 else ''}")
-    await session.flush()
-    return {"made": made, "unit": prep.unit, "cost_cents": used, "stock_qty": prep.stock_qty}
 
 
 async def snapshot_costs(session: AsyncSession, location: Location, reason: str,

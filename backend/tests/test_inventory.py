@@ -332,11 +332,6 @@ async def test_prd_grilled_salmon_with_a_sub_recipe(client, session, demo_locati
     assert row["previous_cost_cents"] == 1027
     assert next(p for p in report["prep"] if p["id"] == sauce)["unit_cost"] == 40.0
 
-    # Making 2 batches: 4 lb of butter out, 64 oz of sauce in at $25.60.
-    r = await client.post(f"{base}/inventory/prep/{sauce}/make", headers=OWNER, json={"batches": 2})
-    assert r.status_code == 200 and r.json()["made"] == 64 and r.json()["cost_cents"] == 2560
-    session.expire_all()
-    assert (await session.get(Item, sauce)).stock_qty == 64
     beverage = (await client.post(f"{base}/items", headers=OWNER, json={"name": "House lager", "price_cents": 800,
                                                                        "category": "Beer"})).json()
     r = await client.get(f"{base}/recipes/{beverage['id']}", headers=OWNER)
