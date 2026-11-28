@@ -365,6 +365,24 @@ class Costing:
         out.problem = problem
         return out
 
+    def prep_usage(self, item_id: str, n: float, seen: frozenset = frozenset()) -> dict[str, float]:
+        """How much of each prep item n plates (or batches) use, in the prep item's own unit, at every level: a
+        dish's broth, and the stock that broth is made from."""
+        out: dict[str, float] = {}
+        if item_id in seen or len(seen) > MAX_DEPTH:
+            return out
+        for ln in self.lines.get(item_id, []):
+            c = self.cost_line(ln)
+            ing = c.ingredient
+            if ing is None or c.stock_qty is None or not is_prep(ing):
+                continue
+            amount = c.stock_qty * n
+            out[ing.id] = out.get(ing.id, 0.0) + amount
+            if self.has_recipe(ing.id):
+                for k, v in self.prep_usage(ing.id, amount / ing.batch_qty, seen | {item_id}).items():
+                    out[k] = out.get(k, 0.0) + v
+        return out
+
     def plate(self, item_id: str, seen: frozenset = frozenset()) -> PlateCost:
         item = self.items.get(item_id)
         plate = PlateCost(q_factor_cents=int((item.q_factor_cents if item else 0) or 0),

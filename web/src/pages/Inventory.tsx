@@ -6,14 +6,15 @@ import CountPanel from "./inventory/Count";
 import FoodCost from "./inventory/FoodCost";
 import Ledger from "./inventory/Ledger";
 import OnHandPanel from "./inventory/OnHand";
+import PrepListPanel from "./inventory/PrepList";
 import WastePanel from "./inventory/Waste";
 
-type Tab = "onhand" | "count" | "waste" | "cost" | "ledger";
+type Tab = "onhand" | "count" | "prep" | "waste" | "cost" | "ledger";
 const TABS: [Tab, string][] = [
-  ["onhand", "Inventory items"], ["count", "Count"], ["waste", "Waste"], ["cost", "Food cost"],
+  ["onhand", "Inventory items"], ["count", "Count"], ["prep", "Prep list"], ["waste", "Waste"], ["cost", "Food cost"],
   ["ledger", "History"],
 ];
-const STAFF_TABS: Tab[] = ["onhand", "count", "waste"];  // staff count and log waste; costs are for managers
+const STAFF_TABS: Tab[] = ["onhand", "count", "prep", "waste"];  // staff count, prep and log waste; costs are for managers
 
 /** What's in stock and what it's worth, counts and waste (made for a phone in the walk-in, working offline),
  * menu items with their recipes and plate costs, COGS and food cost %, and the history of every change. */
@@ -73,6 +74,7 @@ export default function Inventory() {
       </div>
       {tab === "onhand" && <OnHandPanel />}
       {tab === "count" && <CountPanel />}
+      {tab === "prep" && <PrepListPanel />}
       {tab === "waste" && <WastePanel />}
       {tab === "cost" && <FoodCost />}
       {tab === "ledger" && <Ledger />}

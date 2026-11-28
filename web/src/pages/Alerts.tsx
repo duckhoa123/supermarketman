@@ -14,6 +14,8 @@ const KIND: Record<string, { label: string; tone: string }> = {
   count_submitted: { label: "Count", tone: "" },
   count_big_gap: { label: "Count gap", tone: "warn" },
   count_recount: { label: "Recount", tone: "low" },
+  prep_list: { label: "Prep list", tone: "warn" },
+  prep_done: { label: "Prep done", tone: "good" },
   menu_cost: { label: "Plate cost", tone: "low" },
   price_change: { label: "Price", tone: "warn" },
   runout: { label: "Running out", tone: "low" },

@@ -916,6 +916,25 @@ class RecipeMedia(Base):
     sort: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
+
+class PrepList(Base):
+    """What the kitchen should prep for a day: each prep item's amount (suggested from sales, then adjusted), sent to
+    one person to work through and tick off. `lines`: [{item_id, name, unit, batch_qty, on_hand, forecast,
+    suggested, qty, done, done_by, done_at}]."""
+
+    __tablename__ = "prep_lists"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    location_id: Mapped[str] = mapped_column(ForeignKey("locations.id", ondelete="CASCADE"), index=True)
+    for_day: Mapped[date] = mapped_column(Date)
+    created_by: Mapped[str | None] = mapped_column(String(64))
+    assigned_to: Mapped[str | None] = mapped_column(String(64), index=True)
+    note: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open | done
+    lines: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    completed_by: Mapped[str | None] = mapped_column(String(64))
+
 # --- Restaurant websites --------------------------------------------------------------------------
 
 

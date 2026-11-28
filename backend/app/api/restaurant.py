@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import AuthUser, current_user
 from app.db import get_session
 from app.integrations.pos.base import POSAuthError
 from app.integrations.reviews.google import get_google_client
@@ -286,15 +287,21 @@ async def reply_to_review(review_id: str, body: ReplyIn, location: Location = De
 # --- Alerts ---------------------------------------------------------------------------------------
 
 
+def _visible(location: Location, user: AuthUser):
+    """The team's alerts, and the ones sent to this person only (not other people's)."""
+    return (Alert.location_id == location.id) & (Alert.user_id.is_(None) | (Alert.user_id == user.id))
+
+
 @router.get("/alerts")
 async def get_alerts(unread_only: bool = False, limit: int = Query(50, le=200),
-                     location: Location = Depends(require_location), session: AsyncSession = Depends(get_session)):
-    stmt = select(Alert).where(Alert.location_id == location.id)
+                     location: Location = Depends(require_location), user: AuthUser = Depends(current_user),
+                     session: AsyncSession = Depends(get_session)):
+    stmt = select(Alert).where(_visible(location, user))
     if unread_only:
         stmt = stmt.where(Alert.read_at.is_(None))
     alerts = list(await session.scalars(stmt.order_by(Alert.created_at.desc()).limit(limit)))
     unread = await session.scalar(
-        select(func.count(Alert.id)).where(Alert.location_id == location.id, Alert.read_at.is_(None))
+        select(func.count(Alert.id)).where(_visible(location, user), Alert.read_at.is_(None))
     )
     return {
         "unread": unread or 0,
@@ -307,8 +314,9 @@ async def get_alerts(unread_only: bool = False, limit: int = Query(50, le=200),
 
 
 @router.post("/alerts/read-all")
-async def read_all(location: Location = Depends(require_location), session: AsyncSession = Depends(get_session)):
-    for a in await session.scalars(select(Alert).where(Alert.location_id == location.id, Alert.read_at.is_(None))):
+async def read_all(location: Location = Depends(require_location), user: AuthUser = Depends(current_user),
+                   session: AsyncSession = Depends(get_session)):
+    for a in await session.scalars(select(Alert).where(_visible(location, user), Alert.read_at.is_(None))):
         a.read_at = utcnow()
     await session.commit()
     return {"ok": True}

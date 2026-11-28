@@ -28,8 +28,10 @@ async def create_alert(
     dedupe_key: str,
     data: dict | None = None,
     channels: list[str] | None = None,
+    for_user: str | None = None,
 ) -> Alert | None:
-    """Insert an alert unless one with the same dedupe key exists, then queue its delivery."""
+    """Insert an alert unless one with the same dedupe key exists, then queue its delivery. With `for_user`, it's
+    for one person on the team (a prep list sent to them): only they see it and get it."""
     exists = await session.scalar(
         select(Alert.id).where(Alert.location_id == location.id, Alert.dedupe_key == dedupe_key)
     )
@@ -41,7 +43,7 @@ async def create_alert(
             return None
         channels = list(rule.channels) if rule else list(DEFAULT_CHANNELS)
     alert = Alert(
-        location_id=location.id, kind=kind, title=title, body=body, data=data or {},
+        location_id=location.id, user_id=for_user, kind=kind, title=title, body=body, data=data or {},
         channels=channels, dedupe_key=dedupe_key,
     )
     session.add(alert)

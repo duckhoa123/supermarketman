@@ -18,6 +18,7 @@ from app.api import (
     internal,
     inventory,
     operations,
+    prep_lists,
     receiving,
     restaurant,
     webhooks,
@@ -86,8 +87,8 @@ def create_app() -> FastAPI:
     async def health():
         return {"ok": True}
 
-    for module in (account, agents, agent_home, restaurant, operations, receiving, inventory, website, chat, customer,
-                   fleet, integrations, webhooks, internal):
+    for module in (account, agents, agent_home, restaurant, operations, receiving, inventory, prep_lists, website, chat,
+                   customer, fleet, integrations, webhooks, internal):
         app.include_router(module.router)
     app.include_router(website.public)  # restaurants' public websites: /sites/{slug} and custom domains
     app.include_router(inventory.public)  # recipe photos and videos
