@@ -618,7 +618,7 @@ async def submit_count(session: AsyncSession, location: Location, *, client_id: 
                        lines: list[dict], user_id: str | None, counted_at: datetime | None = None,
                        started_at: datetime | None = None, approve: bool = False) -> StockCount:
     """A count from the phone: counted vs the system amount frozen when it started, and the $ difference.
-    An owner or manager approves it (straight away, if they did the count) and only then does it change stock.
+    It changes stock as soon as it is applied (the API applies every count when it is submitted).
     Sent twice (an offline phone reconnecting), it's kept once."""
     existing = await session.scalar(select(StockCount).where(StockCount.location_id == location.id,
                                                              StockCount.client_id == client_id))

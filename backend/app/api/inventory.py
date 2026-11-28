@@ -421,7 +421,7 @@ class CountIn(BaseModel):
     lines: list[CountLine] = Field(min_length=1, max_length=2000)
     counted_at: datetime | None = None
     started_at: datetime | None = None
-    approve: bool = False  # an owner or manager can approve their own count straight away
+    approve: bool = True  # ignored: a count updates stock as soon as it's submitted
 
 
 def count_out(c: StockCount, names: dict[str, str], manager: bool) -> dict:
@@ -441,36 +441,53 @@ def count_out(c: StockCount, names: dict[str, str], manager: bool) -> dict:
 @router.post("/stock-counts")
 async def submit_count(body: CountIn, location: Location = Depends(require_location),
                        user: AuthUser = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    """A finished count from the phone (perhaps made offline). Sending the same count twice is safe."""
+    """A finished count from the phone (perhaps made offline): the counted amounts go straight into stock. The owner
+    and managers are told when staff submit one, and about any big difference. Sending the same count twice is safe."""
     manager = await _manager(session, user, location)
     try:
         count = await inv.submit_count(session, location, client_id=body.client_id, area_id=body.storage_area_id,
                                        lines=[ln.model_dump() for ln in body.lines], user_id=user.id,
-                                       counted_at=body.counted_at, started_at=body.started_at,
-                                       approve=body.approve and manager)
+                                       counted_at=body.counted_at, started_at=body.started_at, approve=True)
     except inv.InventoryError as exc:
         raise _422(exc) from exc
     names = await _names(session, {user.id})
-    if count.status == "submitted":
-        await _tell_managers_count(session, location, count, names.get(user.id) or "Someone")
-    else:
-        await restock.queue_check(session, location)
+    await _tell_managers_count(session, location, count, names.get(user.id) or "Someone", by_staff=not manager)
+    await restock.queue_check(session, location)
     await session.commit()
     return count_out(count, names, manager)
 
 
-async def _tell_managers_count(session: AsyncSession, location: Location, count: StockCount, who: str) -> None:
+async def _tell_managers_count(session: AsyncSession, location: Location, count: StockCount, who: str,
+                               by_staff: bool) -> None:
+    """Staff submitted a count: tell the owner and managers. Any big difference (a lot of money, or a large share
+    of what Pass expected) is named, item by item, whoever counted."""
     from app.money import fmt_money
     from app.services.alerts import create_alert
 
-    changed = sum(1 for ln in count.lines or [] if abs(ln.get("delta") or 0) > 1e-9)
-    big = sum(1 for ln in count.lines or [] if ln.get("big"))
+    lines = count.lines or []
+    big = sorted((ln for ln in lines if ln.get("big")), key=lambda ln: abs(ln.get("value_cents") or 0), reverse=True)
+    if not by_staff and not big:
+        return
+    changed = sum(1 for ln in lines if abs(ln.get("delta") or 0) > 1e-9)
+
+    def gap(ln: dict) -> str:
+        unit = "L" if ln.get("unit") == "l" else (ln.get("unit") or "")
+        value = f", {fmt_money(ln['value_cents'], location.currency)}" if ln.get("value_cents") else ""
+        return f"{ln['name']} {ln['delta']:+g} {unit}".rstrip() + f" (counted {ln['counted']:g}{value})"
+
+    gaps = "; ".join(gap(ln) for ln in big[:5]) + (f"; and {len(big) - 5} more" if len(big) > 5 else "")
     day = count.counted_at.astimezone(ZoneInfo(location.timezone)).date().isoformat()
-    body = (f"{changed} of {len(count.lines or [])} items differ from the system"
-            + (f", {big} big gap{'s' if big != 1 else ''}" if big else "")
-            + f" ({fmt_money(count.variance_cents, location.currency)}). Review and approve it.")
-    await create_alert(session, location, kind="count_submitted", title=f"{who} finished counting {count.area_name}",
-                       body=body, data={"count_id": count.id, "link": f"/inventory?tab=count&day={day}"},
+    if by_staff:
+        title = f"{who} submitted a count" + (f": {len(big)} big difference{'s' if len(big) != 1 else ''}" if big else "")
+        body = (f"{len(lines)} item{'s' if len(lines) != 1 else ''} counted and stock updated. {changed} differed "
+                f"from Pass ({fmt_money(count.variance_cents, location.currency)}).")
+        if big:
+            body += f" Big differences: {gaps}."
+    else:
+        title = f"Big difference{'s' if len(big) != 1 else ''} in a count"
+        body = f"{who}'s count: {gaps}. Stock is updated; worth checking for waste, theft or a recipe that's off."
+    await create_alert(session, location, kind="count_big_gap" if big else "count_submitted", title=title, body=body,
+                       data={"count_id": count.id, "link": f"/inventory?tab=count&count={count.id}", "day": day},
                        dedupe_key=f"count:{count.id}", channels=["push"])
 
 

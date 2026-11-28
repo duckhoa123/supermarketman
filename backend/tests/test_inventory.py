@@ -237,9 +237,11 @@ async def _add_staff(session, location_id: str) -> None:
     await session.commit()
 
 
-async def test_staff_count_needs_approval_and_sees_no_costs(client, session, demo_location_id):
-    """Line staff count and log waste; a manager approves the count, and only then does stock change. Staff never
-    see costs. Each line moves by counted − the amount frozen when the count started."""
+async def test_staff_count_updates_stock_and_tells_the_owner(client, session, demo_location_id):
+    """Line staff count and log waste, and never see costs. A submitted count updates stock straight away (each line
+    by counted − the amount frozen when it started); the owner hears about it, with any big difference named."""
+    from app.models import Alert
+
     base = f"/locations/{demo_location_id}"
     await _add_staff(session, demo_location_id)
     item = (await client.post(f"{base}/inventory/items", headers=OWNER, json={
@@ -252,28 +254,26 @@ async def test_staff_count_needs_approval_and_sees_no_costs(client, session, dem
                               json={"item_id": item["id"], "qty_delta": 1, "reason": "found"})).status_code == 403
 
     r = await client.post(f"{base}/stock-counts", headers=STAFF, json={
-        "client_id": "count-staff-1", "approve": True, "lines": [{"item_id": item["id"], "qty": 4, "expected": 10}]})
+        "client_id": "count-staff-1", "lines": [{"item_id": item["id"], "qty": 4, "expected": 10}]})
     c = r.json()
-    assert r.status_code == 200 and c["status"] == "submitted" and c["variance_cents"] is None  # staff can't approve
+    assert r.status_code == 200 and c["status"] == "approved" and c["variance_cents"] is None
     assert c["lines"][0]["big"] and "value_cents" not in c["lines"][0]
     session.expire_all()
-    assert (await session.get(Item, item["id"])).stock_qty == 10  # nothing changes until approved
-    # Meanwhile 1 kg was thrown out: approval moves stock by counted − frozen (−6), so the waste still counts.
-    await client.post(f"{base}/waste", headers=STAFF, json={"item_id": item["id"], "qty": 1, "reason": "spoiled"})
-    assert (await client.post(f"{base}/stock-counts/{c['id']}/approve", headers=STAFF)).status_code == 403
-    r = await client.post(f"{base}/stock-counts/{c['id']}/approve", headers=OWNER)
-    assert r.status_code == 200 and r.json()["status"] == "approved" and r.json()["variance_cents"] == -5400
-    session.expire_all()
-    assert (await session.get(Item, item["id"])).stock_qty == 3
-    assert (await client.post(f"{base}/stock-counts/{c['id']}/approve", headers=OWNER)).status_code == 409
-    # A wrong count can be thrown away.
-    r = await client.post(f"{base}/stock-counts", headers=STAFF, json={
-        "client_id": "count-staff-2", "lines": [{"item_id": item["id"], "qty": 99}]})
-    assert (await client.post(f"{base}/stock-counts/{r.json()['id']}/reject", headers=OWNER)).status_code == 200
-    session.expire_all()
-    assert (await session.get(Item, item["id"])).stock_qty == 3
+    assert (await session.get(Item, item["id"])).stock_qty == 4
+    alert = await session.scalar(select(Alert).where(Alert.dedupe_key == f"count:{c['id']}"))
+    assert alert.kind == "count_big_gap" and alert.title == "cook submitted a count: 1 big difference"
+    assert "stock updated" in alert.body and "Butter -6 kg (counted 4, -$54.00)" in alert.body
+
+    # The owner's own count with no big difference tells nobody; one with a big difference does.
+    r = await client.post(f"{base}/stock-counts", headers=OWNER, json={
+        "client_id": "count-owner-1", "lines": [{"item_id": item["id"], "qty": 4, "expected": 4}]})
+    assert await session.scalar(select(Alert).where(Alert.dedupe_key == f"count:{r.json()['id']}")) is None
+    r = await client.post(f"{base}/stock-counts", headers=OWNER, json={
+        "client_id": "count-owner-2", "lines": [{"item_id": item["id"], "qty": 0, "expected": 4}]})
+    alert = await session.scalar(select(Alert).where(Alert.dedupe_key == f"count:{r.json()['id']}"))
+    assert alert.kind == "count_big_gap" and alert.title == "Big difference in a count"
     counts = (await client.get(f"{base}/stock-counts", headers=OWNER)).json()
-    assert [x["status"] for x in counts["counts"]] == ["rejected", "approved"] and counts["can_approve"]
+    assert {x["status"] for x in counts["counts"]} == {"approved"}
 
 
 async def test_prd_grilled_salmon_with_a_sub_recipe(client, session, demo_location_id):
@@ -392,9 +392,9 @@ def test_order_amount_tops_up_to_par():
     assert order_qty(Item(stock_qty=4, low_stock_threshold=10)) == 16  # no par: twice the reorder point
 
 
-async def test_count_report_alerts_and_recount(client, session, demo_location_id):
-    """A staff count alerts the managers; the day's report shows what changed while it was being counted; approve
-    all applies the differences; a recount request tells the team."""
+async def test_count_report_and_alerts(client, session, demo_location_id):
+    """A staff count updates stock and alerts the managers; the day's report shows what changed while it was being
+    counted."""
     from datetime import datetime, timedelta, timezone
 
     from app.models import Alert
@@ -411,23 +411,21 @@ async def test_count_report_alerts_and_recount(client, session, demo_location_id
     r = await client.post(f"{base}/stock-counts", headers=STAFF, json={
         "client_id": "count-report-1", "started_at": started,
         "lines": [{"item_id": salmon, "qty": 17, "expected": 20}, {"item_id": rice, "qty": 10, "expected": 10}]})
-    assert r.json()["status"] == "submitted"
-    alert = await session.scalar(select(Alert).where(Alert.kind == "count_submitted"))
-    assert alert.title == "cook finished counting Everything" and "1 of 2 items differ" in alert.body
-    assert alert.data["link"].startswith("/inventory?tab=count&day=")
+    assert r.json()["status"] == "approved"
+    alert = await session.scalar(select(Alert).where(Alert.dedupe_key == f"count:{r.json()['id']}"))
+    assert alert.kind == "count_big_gap" and alert.title == "cook submitted a count: 1 big difference"  # 2 lb, $24
+    assert "2 items counted and stock updated. 1 differed" in alert.body and "Count salmon -2 lb" in alert.body
+    assert alert.data["link"] == f"/inventory?tab=count&count={r.json()['id']}"
 
     report = (await client.get(f"{base}/stock-counts/report", headers=OWNER)).json()
-    assert report["waiting"] == 1 and report["days"][0] == report["day"]
+    assert report["waiting"] == 0 and report["days"][0] == report["day"]
     line = next(ln for ln in report["counts"][0]["lines"] if ln["item_id"] == salmon)
     assert line["during_qty"] == -1 and line["during"][0]["kind"] == "waste" and line["during"][0]["user"] == "Demo Owner"
     # The waste was logged before the salmon was counted, so the 17 on the shelf already reflects it: compared with
-    # the 19 Pass had then, 2 lb are missing (not 3), and stock becomes 17.
-    assert line["now"] == 19 and line["before"] == -1 and line["delta"] == -2 and line["after"] == 17
+    # the 19 Pass had then, 2 lb are missing (not 3), and stock is 17.
+    assert line["now"] == 17 and line["before"] == -1 and line["delta"] == -2
     assert line["during"][0]["before_count"] is True
     assert (await client.get(f"{base}/stock-counts/report", headers=STAFF)).status_code == 403
-
-    r = await client.post(f"{base}/stock-counts/approve", headers=OWNER, json={"ids": [report["counts"][0]["id"]]})
-    assert r.json()["approved"] == 1
     session.expire_all()
     assert (await session.get(Item, salmon)).stock_qty == 17
 
@@ -446,13 +444,6 @@ async def test_count_report_alerts_and_recount(client, session, demo_location_id
     session.expire_all()
     assert (await session.get(Item, rice)).stock_qty == 7  # 9 counted, then the 2 kg thrown out after
 
-    r = await client.post(f"{base}/stock-counts", headers=STAFF, json={
-        "client_id": "count-report-2", "lines": [{"item_id": rice, "qty": 2}]})
-    r = await client.post(f"{base}/stock-counts/{r.json()['id']}/reject", headers=OWNER,
-                          json={"note": "Check the top shelf"})
-    assert r.status_code == 200
-    recount = await session.scalar(select(Alert).where(Alert.kind == "count_recount"))
-    assert recount.title == "Please count Everything again" and recount.body == "Check the top shelf"
 
 
 async def test_recipe_card_fields(client, session, demo_location_id):
