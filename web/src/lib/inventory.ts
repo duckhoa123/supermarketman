@@ -66,10 +66,14 @@ export type RecipeLineOut = { id: string; ingredient_id: string; name: string; q
   stock_unit: string | null; yield_pct: number; is_prep: boolean; conversions: Conversion[]; stock_qty: number | null;
   unit_cost: number | null; cost_cents: number | null; problem: string | null };
 
+/** A photo or video of how a recipe is made: for the whole recipe (step null) or one step of the method. */
+export type RecipeMedia = { id: string; url: string; kind: "image" | "video"; step: number | null; caption: string | null; size: number };
+
 export type RecipeDetail = {
   id: string; name: string; category: string | null; price_cents: number; provider: string; is_prep: boolean; batch_qty: number | null;
   description?: string | null; prep_minutes?: number | null; recipe_status?: "active" | "development";
   allergen_notes?: string | null; storage_notes?: string | null;
+  media?: RecipeMedia[];
   unit: string | null; q_factor_cents: number | null; q_factor_pct: number | null; recipe_notes: string | null;
   item_target_pct: number | null; recipe_since: string | null; complete: boolean; target_food_cost_pct: number;
   ingredients_cents: number; q_cents: number; plate_cost_cents: number; food_cost_pct: number | null;

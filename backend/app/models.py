@@ -900,6 +900,22 @@ class RecipeLine(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
+
+class RecipeMedia(Base):
+    """A photo or video of how a menu item or prep item is made: for the whole recipe (step None) or one step."""
+
+    __tablename__ = "recipe_media"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    location_id: Mapped[str] = mapped_column(ForeignKey("locations.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[str] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), index=True)
+    step: Mapped[int | None] = mapped_column(Integer)  # 1-based step of the method; None: the general guide
+    caption: Mapped[str | None] = mapped_column(String(300))
+    content_type: Mapped[str] = mapped_column(String(50))
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    size: Mapped[int] = mapped_column(Integer)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
 # --- Restaurant websites --------------------------------------------------------------------------
 
 

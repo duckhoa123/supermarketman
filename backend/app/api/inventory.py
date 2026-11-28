@@ -9,7 +9,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,14 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import AuthUser, current_user
 from app.db import get_session
 from app.models import (InventoryAudit, Item, ItemSalesDaily, Location, MenuImport, PlateCostHistory, RecipeLine,
-                        StockCount,
-                        StockMovement, StorageArea, Supplier, User, utcnow)
+                        RecipeMedia, StockCount, StockMovement, StorageArea, Supplier, User, utcnow)
 from app.services import inventory as inv
 from app.services import menu_import
 from app.services import restock
 from app.tenancy import require_location, require_manager, user_role
 
 router = APIRouter(prefix="/locations/{location_id}", tags=["inventory"])
+public = APIRouter(tags=["inventory-public"])  # recipe photos and videos, by unguessable id
 
 DEFAULT_AREAS = ["Walk-in cooler", "Freezer", "Dry storage", "Bar"]
 USAGE_DAYS = 28  # average daily usage, for days of cover
@@ -818,7 +818,113 @@ async def recipe_detail(session: AsyncSession, location: Location, menu: Item) -
            **inv.pricing(menu.price_cents, plate.cost_cents, target)}
     if inv.is_prep(menu) and plate.lines:
         out["unit_cost"] = round(plate.cost_cents / menu.batch_qty, 4)
+    out["media"] = [_media_out(m) for m in await _media(session, menu.id)]
     return out
+
+
+# --- Photo & video step guide -----------------------------------------------------------------------------------
+
+MEDIA_TYPES = {"image/jpeg": "image", "image/png": "image", "image/webp": "image", "image/gif": "image",
+               "video/mp4": "video", "video/webm": "video", "video/quicktime": "video"}
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_VIDEO_BYTES = 60 * 1024 * 1024
+MAX_MEDIA_PER_ITEM = 40
+
+
+async def _media(session: AsyncSession, item_id: str) -> list[RecipeMedia]:
+    rows = list(await session.scalars(select(RecipeMedia).where(RecipeMedia.item_id == item_id)
+                                      .order_by(RecipeMedia.sort, RecipeMedia.created_at)))
+    return sorted(rows, key=lambda m: (m.step is not None, m.step or 0))  # the general guide first, then by step
+
+
+def _media_out(m: RecipeMedia) -> dict:
+    return {"id": m.id, "url": f"/recipe-media/{m.id}", "kind": MEDIA_TYPES.get(m.content_type, "image"),
+            "step": m.step, "caption": m.caption, "size": m.size}
+
+
+@router.post("/recipes/{item_id}/media")
+async def add_recipe_media(item_id: str, file: UploadFile = File(...), step: int | None = Form(default=None),
+                           caption: str | None = Form(default=None, max_length=300),
+                           location: Location = Depends(require_manager), session: AsyncSession = Depends(get_session)):
+    """Add a photo or video to a recipe's step guide: for the whole recipe, or one step (1, 2, …)."""
+    item = await _item(session, location, item_id)
+    kind_ = (file.content_type or "").split(";")[0].strip().lower()
+    kind = MEDIA_TYPES.get(kind_)
+    if kind is None:
+        raise HTTPException(422, "Upload a photo (JPEG, PNG, WebP, GIF) or a video (MP4, WebM, MOV)")
+    limit = MAX_VIDEO_BYTES if kind == "video" else MAX_IMAGE_BYTES
+    data = await file.read(limit + 1)
+    if not data:
+        raise HTTPException(422, "That file is empty")
+    if len(data) > limit:
+        raise HTTPException(422, f"{'Videos' if kind == 'video' else 'Photos'} must be under {limit // (1024 * 1024)} MB")
+    if step is not None and not 1 <= step <= 100:
+        raise HTTPException(422, "Pick a step from the method")
+    count = await session.scalar(select(func.count(RecipeMedia.id)).where(RecipeMedia.item_id == item.id)) or 0
+    if count >= MAX_MEDIA_PER_ITEM:
+        raise HTTPException(422, f"A recipe can have up to {MAX_MEDIA_PER_ITEM} photos and videos; remove some first")
+    m = RecipeMedia(location_id=location.id, item_id=item.id, step=step, caption=(caption or "").strip() or None,
+                    content_type=kind_, data=data, size=len(data), sort=count)
+    session.add(m)
+    await session.commit()
+    return _media_out(m)
+
+
+class MediaEdit(BaseModel):
+    step: int | None = Field(default=None, ge=1, le=100)
+    caption: str | None = Field(default=None, max_length=300)
+
+
+@router.put("/recipe-media/{media_id}")
+async def edit_recipe_media(media_id: str, body: MediaEdit, location: Location = Depends(require_manager),
+                            session: AsyncSession = Depends(get_session)):
+    m = await session.get(RecipeMedia, media_id)
+    if m is None or m.location_id != location.id:
+        raise HTTPException(404, "Not found")
+    sent = body.model_fields_set
+    if "step" in sent:
+        m.step = body.step
+    if "caption" in sent:
+        m.caption = (body.caption or "").strip() or None
+    await session.commit()
+    return _media_out(m)
+
+
+@router.delete("/recipe-media/{media_id}")
+async def delete_recipe_media(media_id: str, location: Location = Depends(require_manager),
+                              session: AsyncSession = Depends(get_session)):
+    m = await session.get(RecipeMedia, media_id)
+    if m is None or m.location_id != location.id:
+        raise HTTPException(404, "Not found")
+    await session.delete(m)
+    await session.commit()
+    return {"ok": True}
+
+
+@public.get("/recipe-media/{media_id}", include_in_schema=False)
+async def recipe_media_file(media_id: str, request: Request, session: AsyncSession = Depends(get_session)):
+    """The file itself, for <img> and <video>. Ranges are served so videos can seek (Safari needs them)."""
+    m = await session.get(RecipeMedia, media_id)
+    if m is None:
+        raise HTTPException(404, "Not found")
+    data = (await session.execute(select(RecipeMedia.data).where(RecipeMedia.id == m.id))).scalar_one()
+    headers = {"Cache-Control": "private, max-age=31536000, immutable", "Accept-Ranges": "bytes"}
+    rng = request.headers.get("range", "")
+    if rng.startswith("bytes="):
+        try:
+            a, _, b = rng[6:].split(",")[0].strip().partition("-")
+            if a:
+                start, end = int(a), int(b) if b else len(data) - 1
+            else:  # the last N bytes
+                start, end = max(0, len(data) - int(b)), len(data) - 1
+        except ValueError:
+            start, end = 0, len(data) - 1
+        end = min(end, len(data) - 1)
+        if start > end or start >= len(data):
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{len(data)}"})
+        headers["Content-Range"] = f"bytes {start}-{end}/{len(data)}"
+        return Response(data[start:end + 1], status_code=206, media_type=m.content_type, headers=headers)
+    return Response(data, media_type=m.content_type, headers=headers)
 
 
 @router.get("/recipes/{item_id}")

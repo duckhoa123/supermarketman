@@ -90,6 +90,7 @@ def create_app() -> FastAPI:
                    fleet, integrations, webhooks, internal):
         app.include_router(module.router)
     app.include_router(website.public)  # restaurants' public websites: /sites/{slug} and custom domains
+    app.include_router(inventory.public)  # recipe photos and videos
     return app
 
 

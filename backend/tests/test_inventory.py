@@ -484,3 +484,32 @@ async def test_recipe_card_fields(client, session, demo_location_id):
     assert prep["prep_minutes"] == 20 and prep["category"] == "Protein"
     assert (await client.put(f"{base}/recipes/{balls}", headers=OWNER, json={
         "lines": [], "recipe_status": "secret"})).status_code == 422
+
+
+async def test_recipe_step_guide_media(client, demo_location_id):
+    """Photos and videos for a recipe: the general guide or one step; served by id, with ranges for video seeking."""
+    base = f"/locations/{demo_location_id}"
+    sauce = (await client.post(f"{base}/inventory/items", headers=OWNER, json={
+        "name": "Media sauce", "unit": "l", "batch_qty": 4})).json()["id"]
+    r = await client.post(f"{base}/recipes/{sauce}/media", headers=OWNER,
+                          files={"file": ("step.png", PNG, "image/png")}, data={"step": "2", "caption": "Whisk"})
+    assert r.status_code == 200, r.text
+    photo = r.json()
+    assert photo["kind"] == "image" and photo["step"] == 2 and photo["caption"] == "Whisk"
+    video = (await client.post(f"{base}/recipes/{sauce}/media", headers=OWNER,
+                               files={"file": ("all.mp4", b"\0" * 2000, "video/mp4")})).json()
+    assert video["kind"] == "video" and video["step"] is None
+    assert (await client.post(f"{base}/recipes/{sauce}/media", headers=OWNER,
+                              files={"file": ("x.pdf", b"%PDF", "application/pdf")})).status_code == 422
+    media = (await client.get(f"{base}/recipes/{sauce}", headers=OWNER)).json()["media"]
+    assert [m["id"] for m in media] == [video["id"], photo["id"]]  # the general guide first
+    # The file, whole and in part (no sign-in: <img> and <video> can't send one; the id can't be guessed).
+    r = await client.get(photo["url"])
+    assert r.status_code == 200 and r.content == PNG and r.headers["content-type"] == "image/png"
+    r = await client.get(video["url"], headers={"Range": "bytes=100-199", "Accept-Encoding": "identity"})
+    assert r.status_code == 206 and len(r.content) == 100 and r.headers["content-range"] == "bytes 100-199/2000"
+    # Move the photo to the general guide, then remove it.
+    r = await client.put(f"{base}/recipe-media/{photo['id']}", headers=OWNER, json={"step": None})
+    assert r.status_code == 200 and r.json()["step"] is None and r.json()["caption"] == "Whisk"
+    assert (await client.delete(f"{base}/recipe-media/{photo['id']}", headers=OWNER)).status_code == 200
+    assert (await client.get(photo["url"])).status_code == 404

@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { useApi } from "../hooks";
 import { api } from "../lib/api";
-import { convert, money, normUnit, qty, unitCost, unitsFor, type RecipeDetail, type StockItem } from "../lib/inventory";
+import { convert, money, normUnit, qty, unitCost, unitsFor, type RecipeDetail, type RecipeMedia, type StockItem } from "../lib/inventory";
 import { PREP_UNITS } from "./NewPrep";
+import StepGuide from "./StepGuide";
 import { Dialog } from "./PosDialogs";
 
 export const pctClass = (pct: number | null, target: number) => pct == null ? "" : pct > target + 0.05 ? "error" : "good-text";
@@ -30,6 +31,7 @@ export function RecipeEditor({ base, itemId, stock, onClose, onSaved, onDelete, 
   const [error, setError] = useState("");
   const [nested, setNested] = useState<string | null>(null);  // a prep item's own recipe, opened on top
   const [showCost, setShowCost] = useState(false);
+  const [media, setMedia] = useState<RecipeMedia[] | null>(null);  // the step guide, once changed here
   const d = detail.data;
   const all = stock;
   const byId = useMemo(() => Object.fromEntries(all.map((s) => [s.id, s])), [all]);
@@ -155,8 +157,11 @@ export function RecipeEditor({ base, itemId, stock, onClose, onSaved, onDelete, 
                   {!card.unit && <option value="">Choose…</option>}
                   {Array.from(new Set([...PREP_UNITS, ...(card.unit ? [card.unit] : [])])).map((u) => <option key={u} value={u}>{showUnit(u)}</option>)}
                 </select></label>
-              <label className="ed-field"><span>Prep + cook time (min)</span>
-                <input className="input" inputMode="numeric" value={card.minutes} onChange={(e) => set({ minutes: e.target.value.replace(/[^\d]/g, "") })} placeholder="20" /></label>
+              <label className="ed-field"><span>Status</span>
+                <select className="select" value={card.status} onChange={(e) => set({ status: e.target.value as Card["status"] })}>
+                  <option value="active">Active</option>
+                  <option value="development">In development</option>
+                </select></label>
             </div>
           ) : (
             <div className="ed-row three">
@@ -165,17 +170,13 @@ export function RecipeEditor({ base, itemId, stock, onClose, onSaved, onDelete, 
                 <datalist id="ed-categories">{categories.map((c) => <option key={c} value={c} />)}</datalist></label>
               <label className="ed-field"><span>Price ($)</span>
                 <input className="input" inputMode="decimal" value={card.price} onChange={(e) => set({ price: e.target.value })} /></label>
-              <label className="ed-field"><span>Prep + cook time (min)</span>
-                <input className="input" inputMode="numeric" value={card.minutes} onChange={(e) => set({ minutes: e.target.value.replace(/[^\d]/g, "") })} placeholder="20" /></label>
+              <label className="ed-field"><span>Status</span>
+                <select className="select" value={card.status} onChange={(e) => set({ status: e.target.value as Card["status"] })}>
+                  <option value="active">Active</option>
+                  <option value="development">In development</option>
+                </select></label>
             </div>
           )}
-          <div className="ed-row two">
-            <label className="ed-field"><span>Status</span>
-              <select className="select" value={card.status} onChange={(e) => set({ status: e.target.value as Card["status"] })}>
-                <option value="active">Active</option>
-                <option value="development">In development</option>
-              </select></label>
-          </div>
 
           <h3 className="ed-h">{d.is_prep ? "Batch ingredients" : "Ingredients"}</h3>
           <div className="ed-lines">
@@ -217,14 +218,6 @@ export function RecipeEditor({ base, itemId, stock, onClose, onSaved, onDelete, 
             </div>
           </div>
 
-          <label className="ed-field"><span>Steps to make this {kind} · one step per line</span>
-            <textarea className="input" rows={5} maxLength={5000} value={card.steps} onChange={(e) => set({ steps: e.target.value })}
-              placeholder={"Add all ingredients to one bowl and mix\nRoll into 2 oz balls"} /></label>
-          <label className="ed-field"><span>Allergen notes</span>
-            <textarea className="input" rows={2} maxLength={2000} value={card.allergens} onChange={(e) => set({ allergens: e.target.value })} placeholder="e.g. Peanuts, celeriac, gluten" /></label>
-          <label className="ed-field"><span>Storage & kitchen notes</span>
-            <textarea className="input" rows={2} maxLength={2000} value={card.storage} onChange={(e) => set({ storage: e.target.value })} placeholder="e.g. Label with name, date and initials; keep in the walk-in" /></label>
-
           <div className="ed-cost">
             <button className="ed-cost-head" aria-expanded={showCost} onClick={() => setShowCost(!showCost)}>
               <span>{d.is_prep ? "Batch cost" : "Plate cost"} <strong>{money(live.plate)}</strong>
@@ -255,6 +248,21 @@ export function RecipeEditor({ base, itemId, stock, onClose, onSaved, onDelete, 
               </div>
             )}
           </div>
+
+          <label className="ed-field"><span>Steps to make this {kind}</span>
+            <textarea className="input" rows={5} maxLength={5000} value={card.steps} onChange={(e) => set({ steps: e.target.value })}
+              placeholder={"Add all ingredients to one bowl and mix\nRoll into 2 oz balls"} /></label>
+          <div className="ed-row two">
+            <label className="ed-field"><span>Cook time (min)</span>
+              <input className="input" inputMode="numeric" value={card.minutes} onChange={(e) => set({ minutes: e.target.value.replace(/[^\d]/g, "") })} placeholder="20" /></label>
+          </div>
+          <StepGuide base={base} itemId={itemId} edit media={media ?? d.media ?? []} onChange={setMedia}
+            steps={card.steps.split(/\n+/).map((x) => x.replace(/^\s*(\d+[.)]|[-•*])\s*/, "").trim()).filter(Boolean)} />
+          <label className="ed-field"><span>Allergen notes</span>
+            <textarea className="input" rows={2} maxLength={2000} value={card.allergens} onChange={(e) => set({ allergens: e.target.value })} placeholder="e.g. Peanuts, celeriac, gluten" /></label>
+          <label className="ed-field"><span>Storage & kitchen notes</span>
+            <textarea className="input" rows={2} maxLength={2000} value={card.storage} onChange={(e) => set({ storage: e.target.value })} placeholder="e.g. Label with name, date and initials; keep in the walk-in" /></label>
+
           {error && <p className="small error" role="alert">{error}</p>}
         </div>
       )}

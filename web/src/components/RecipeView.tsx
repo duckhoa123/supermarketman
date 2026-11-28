@@ -2,6 +2,7 @@ import { useApi } from "../hooks";
 import { money, qty, type RecipeDetail } from "../lib/inventory";
 import { pctClass } from "./RecipeEditor";
 import { Dialog } from "./PosDialogs";
+import StepGuide from "./StepGuide";
 
 /** A menu item's or prep item's recipe to read: what goes in and what each costs, how to make it, and the total. */
 export default function RecipeView({ base, itemId, onClose, onEditRecipe, onEditItem }: {
@@ -62,6 +63,7 @@ export default function RecipeView({ base, itemId, onClose, onEditRecipe, onEdit
               {r.storage_notes && <div className="rv-box"><strong>Storage & kitchen notes</strong><span>{r.storage_notes}</span></div>}
             </section>
           </div>
+          <StepGuide base={base} itemId={r.id} media={r.media ?? []} steps={steps} />
         </div>
       )}
     </Dialog>
