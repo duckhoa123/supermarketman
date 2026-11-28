@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../lib/api";
 import type { StockItem } from "../lib/inventory";
 
-const UNITS = ["l", "ml", "kg", "g", "each", "portion"];
+export const PREP_UNITS = ["l", "ml", "kg", "g", "lb", "oz", "each", "portion"];
 
 /** Create a prep item (broth, sauce, dough…): what it's called and how much one batch makes. Its own recipe is
  * added next. Returns a StockItem-shaped object so it can be used in a recipe straight away. */
@@ -49,7 +49,7 @@ export default function NewPrep({ base, onCreated, onCancel, initialName = "" }:
             <input className="input" inputMode="decimal" style={{ width: 90 }} value={batch} placeholder="20" onChange={(e) => setBatch(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void create()} />
             <select className="select" style={{ width: "auto" }} value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit">
-              {UNITS.map((u) => <option key={u} value={u}>{u === "l" ? "L" : u}</option>)}
+              {PREP_UNITS.map((u) => <option key={u} value={u}>{u === "l" ? "L" : u}</option>)}
             </select>
           </span></label>
       </div>

@@ -1,16 +1,13 @@
-import { useState } from "react";
 import { useApi } from "../hooks";
 import { money, qty, type RecipeDetail } from "../lib/inventory";
 import { pctClass } from "./RecipeEditor";
 import { Dialog } from "./PosDialogs";
 
-/** A menu item's recipe to read: what goes in (scaled to how many plates), how to make it, and what it costs. */
+/** A menu item's or prep item's recipe to read: what goes in and what each costs, how to make it, and the total. */
 export default function RecipeView({ base, itemId, onClose, onEditRecipe, onEditItem }: {
   base: string; itemId: string; onClose: () => void; onEditRecipe: () => void; onEditItem?: () => void;
 }) {
   const { data: r, error } = useApi<RecipeDetail>(`${base}/recipes/${itemId}`);
-  const [make, setMake] = useState("1");
-  const n = Math.max(0, Number(make) || 0);
   const steps = (r?.recipe_notes ?? "").split(/\n+/).map((s) => s.replace(/^\s*(\d+[.)]|[-•*])\s*/, "").trim()).filter(Boolean);
 
   const title = r ? (
@@ -34,22 +31,16 @@ export default function RecipeView({ base, itemId, onClose, onEditRecipe, onEdit
             {!r.is_prep && r.price_cents > 0 && <span className="rv-price">{money(r.price_cents)}</span>}
             {r.prep_minutes ? <span className="rv-price">{r.prep_minutes < 60 ? `${r.prep_minutes} min` : `${Math.floor(r.prep_minutes / 60)} h${r.prep_minutes % 60 ? ` ${r.prep_minutes % 60} min` : ""}`}</span> : null}
             {r.recipe_status === "development" && <span className="dish-pill is-dev">In development</span>}
-            <label className="rv-make">Make
-              <input className="input" type="number" min={1} step={1} value={make} onChange={(e) => setMake(e.target.value)} aria-label={r.is_prep ? "Batches" : "Plates"} />
-              {r.is_prep ? `batch${n === 1 ? "" : "es"}` : `plate${n === 1 ? "" : "s"}`}
-            </label>
           </div>
-          {r.description && <p style={{ margin: 0 }}>{r.description}</p>}
-          {r.is_prep
-            ? <p className="small muted" style={{ margin: 0 }}>One batch makes {qty(r.batch_qty)} {r.unit === "l" ? "L" : r.unit ?? ""}.{n !== 1 ? ` Quantities below are for ${qty(n)} batches (${qty((r.batch_qty ?? 0) * n)} ${r.unit === "l" ? "L" : r.unit ?? ""}).` : ""}</p>
-            : n !== 1 && <p className="small muted" style={{ margin: 0 }}>Recipe is for one plate. Quantities below are scaled to {qty(n)} plates.</p>}
+          {r.is_prep && <p className="small muted" style={{ margin: 0 }}>One batch makes {qty(r.batch_qty)} {r.unit === "l" ? "L" : r.unit ?? ""}.</p>}
           <div className="rv-cols">
             <section>
               <h3 className="rv-h">Ingredients</h3>
               {r.lines.length === 0 ? <p className="muted">No ingredients yet.</p> : (
                 <ul className="rv-list">
                   {r.lines.map((l) => (
-                    <li key={l.id}><span>{l.name}</span><span className="rv-qty">{l.qty ? `${qty(l.qty * n)} ${l.unit ?? l.stock_unit ?? ""}` : "–"}</span></li>
+                    <li key={l.id}><span>{l.name}</span><span className="rv-qty">{l.qty ? `${qty(l.qty)} ${l.unit === "l" ? "L" : l.unit ?? l.stock_unit ?? ""}` : "–"}</span>
+                      <span className="rv-cost">{l.cost_cents != null ? money(l.cost_cents) : <span className="muted">no cost</span>}</span></li>
                   ))}
                 </ul>
               )}
