@@ -1260,9 +1260,9 @@ button.mi-stat:hover { border-color: var(--basil); }
 .ed-x { border: 0; background: none; font-size: 1.4rem; line-height: 1; color: var(--muted); cursor: pointer; border-radius: 8px; height: 36px; }
 .ed-x:hover { background: var(--page); color: var(--ink); }
 .ed-cost { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.ed-cost-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px;
-  background: none; border: 0; cursor: pointer; font: inherit; color: inherit; text-align: left; }
-.ed-cost-body { display: flex; flex-direction: column; gap: 8px; padding: 0 14px 14px; }
+.ed-cost-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; font-size: 1.02rem;
+  border-bottom: 1px solid var(--line); }
+.ed-cost-body { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; }
 .ed-delete { color: var(--tomato); }
 @media (max-width: 640px) {
   .ed-row.three, .ed-row.two { grid-template-columns: 1fr; }

@@ -30,7 +30,6 @@ export function RecipeEditor({ base, itemId, stock, onClose, onSaved, onDelete, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [nested, setNested] = useState<string | null>(null);  // a prep item's own recipe, opened on top
-  const [showCost, setShowCost] = useState(false);
   const [media, setMedia] = useState<RecipeMedia[] | null>(null);  // the step guide, once changed here
   const d = detail.data;
   const all = stock;
@@ -102,28 +101,6 @@ export function RecipeEditor({ base, itemId, stock, onClose, onSaved, onDelete, 
     }
   }
 
-  function print() {
-    if (!d || !lines || !card) return;
-    const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-    const rowsHtml = lines.filter((l) => byId[l.ingredient_id]).map((l) =>
-      `<tr><td>${esc(byId[l.ingredient_id].name)}</td><td>${l.qty ? `${esc(qty(Number(l.qty)))} ${esc(l.unit)}` : ""}</td></tr>`).join("");
-    const steps = card.steps.split(/\n+/).map((s) => s.trim()).filter(Boolean);
-    const w = window.open("", "_blank", "width=720,height=900");
-    if (!w) return setError("Allow pop-ups to print the recipe card.");
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(card.name)}</title><style>
-      body{font-family:system-ui,sans-serif;margin:32px;color:#111} h1{margin:0 0 4px;font-family:Georgia,serif;font-weight:400} .muted{color:#555}
-      table{width:100%;border-collapse:collapse;margin:16px 0} td{padding:8px;border-bottom:1px solid #ddd;font-size:15px}
-      td:last-child{text-align:right;white-space:nowrap} li{margin:8px 0;line-height:1.5} .box{border:1px solid #ddd;border-radius:8px;padding:10px 14px;margin-top:12px}
-      </style></head><body><h1>${esc(card.name)}</h1><div class="muted">${esc(card.description)}</div>
-      <p class="muted">${d.is_prep ? `One batch makes ${esc(card.batch)} ${esc(showUnit(card.unit))}` : esc(card.category)}${card.minutes ? ` · ${esc(card.minutes)} min` : ""}</p>
-      <table>${rowsHtml}</table>${steps.length ? `<h3>Steps</h3><ol>${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}
-      ${card.allergens ? `<div class="box"><b>Allergens</b><br>${esc(card.allergens)}</div>` : ""}${card.storage ? `<div class="box"><b>Storage & kitchen notes</b><br>${esc(card.storage)}</div>` : ""}
-      <p class="muted" style="margin-top:32px;font-size:12px">Printed ${new Date().toLocaleDateString()}</p></body></html>`);
-    w.document.close();
-    w.focus();
-    w.print();
-  }
-
   const kind = d?.is_prep ? "prep item" : "menu item";
   const title = (
     <div className="ed-title">
@@ -134,11 +111,10 @@ export function RecipeEditor({ base, itemId, stock, onClose, onSaved, onDelete, 
   return (
     <Dialog title={title} onClose={onClose} width="min(860px, 100%)"
       footer={<div className="row" style={{ width: "100%" }}>
-        {onDelete && <button className="btn ed-delete" onClick={onDelete} disabled={busy}>Delete {kind}</button>}
-        <button className="btn" onClick={print} disabled={!d}>Print card</button>
+        {onDelete && <button className="btn ed-delete" onClick={onDelete} disabled={busy}>Delete</button>}
         <span style={{ flex: 1 }} />
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" disabled={busy || !d} onClick={() => void save()}>{busy ? "Saving…" : `Save ${kind}`}</button>
+        <button className="btn primary" disabled={busy || !d} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
       </div>}>
       {!d || !lines || !card ? <p className="muted">Loading…</p> : (
         <div className="ed">
@@ -219,34 +195,31 @@ export function RecipeEditor({ base, itemId, stock, onClose, onSaved, onDelete, 
           </div>
 
           <div className="ed-cost">
-            <button className="ed-cost-head" aria-expanded={showCost} onClick={() => setShowCost(!showCost)}>
+            <div className="ed-cost-head">
               <span>{d.is_prep ? "Batch cost" : "Plate cost"} <strong>{money(live.plate)}</strong>
                 {d.is_prep && Number(card.batch) > 0 && live.plate > 0 ? <span className="muted"> · {unitCost(live.plate / Number(card.batch))} per {showUnit(card.unit || "unit")}</span> : null}
                 {!d.is_prep && live.pct != null ? <span className={pctClass(live.pct, live.target)}> · food cost {Math.round(live.pct * 10) / 10}%</span> : null}
               </span>
-              <span className="muted small">{showCost ? "Hide ▴" : "Costing ▾"}</span>
-            </button>
-            {showCost && (
-              <div className="ed-cost-body">
-                <div className="spread small"><span>Ingredients</span><span>{money(live.ingredients)}</span></div>
-                <div className="spread small">
-                  <span className="row" style={{ gap: 6 }}><span className="tip" tabIndex={0} data-tip="Oil, salt, garnish: too small to list. A fixed $ per plate, or a % of the ingredients.">Q-factor</span>
-                    <input className="input num-in" inputMode="decimal" aria-label="Q-factor" value={q?.value ?? ""} placeholder="0" onChange={(e) => setQ({ mode: q?.mode ?? "cents", value: e.target.value })} />
-                    <select className="select" style={{ width: "auto", padding: "2px 6px" }} aria-label="Q-factor as" value={q?.mode ?? "cents"} onChange={(e) => setQ({ mode: e.target.value as "cents" | "pct", value: q?.value ?? "" })}>
-                      <option value="cents">$</option><option value="pct">%</option>
-                    </select></span>
-                  <span>{money(live.qCents)}</span>
-                </div>
-                {!d.is_prep && (
-                  <>
-                    <label className="spread small"><span className="tip" tabIndex={0} data-tip="Food cost % to aim for. Empty uses your restaurant's default.">Target food cost</span>
-                      <span className="row" style={{ gap: 4 }}><input className="input num-in" inputMode="decimal" value={target ?? ""} placeholder={String(d.target_food_cost_pct)} onChange={(e) => setTarget(e.target.value)} />%</span></label>
-                    <div className="spread small"><span>Price for target</span><span>{live.plate > 0 ? money(Math.round(live.plate / (live.target / 100))) : "–"}</span></div>
-                    <div className="spread small"><span>Margin</span><span>{live.price ? money(live.price - Math.round(live.plate)) : "–"}</span></div>
-                  </>
-                )}
+            </div>
+            <div className="ed-cost-body">
+              <div className="spread small"><span>Ingredients</span><span>{money(live.ingredients)}</span></div>
+              <div className="spread small">
+                <span className="row" style={{ gap: 6 }}><span className="tip" tabIndex={0} data-tip="Oil, salt, garnish: too small to list. A fixed $ per plate, or a % of the ingredients.">Q-factor</span>
+                  <input className="input num-in" inputMode="decimal" aria-label="Q-factor" value={q?.value ?? ""} placeholder="0" onChange={(e) => setQ({ mode: q?.mode ?? "cents", value: e.target.value })} />
+                  <select className="select" style={{ width: "auto", padding: "2px 6px" }} aria-label="Q-factor as" value={q?.mode ?? "cents"} onChange={(e) => setQ({ mode: e.target.value as "cents" | "pct", value: q?.value ?? "" })}>
+                    <option value="cents">$</option><option value="pct">%</option>
+                  </select></span>
+                <span>{money(live.qCents)}</span>
               </div>
-            )}
+              {!d.is_prep && (
+                <>
+                  <label className="spread small"><span className="tip" tabIndex={0} data-tip="Food cost % to aim for. Empty uses your restaurant's default.">Target food cost</span>
+                    <span className="row" style={{ gap: 4 }}><input className="input num-in" inputMode="decimal" value={target ?? ""} placeholder={String(d.target_food_cost_pct)} onChange={(e) => setTarget(e.target.value)} />%</span></label>
+                  <div className="spread small"><span>Price for target</span><span>{live.plate > 0 ? money(Math.round(live.plate / (live.target / 100))) : "–"}</span></div>
+                  <div className="spread small"><span>Margin</span><span>{live.price ? money(live.price - Math.round(live.plate)) : "–"}</span></div>
+                </>
+              )}
+            </div>
           </div>
 
           <label className="ed-field"><span>Steps to make this {kind}</span>
@@ -256,12 +229,12 @@ export function RecipeEditor({ base, itemId, stock, onClose, onSaved, onDelete, 
             <label className="ed-field"><span>Cook time (min)</span>
               <input className="input" inputMode="numeric" value={card.minutes} onChange={(e) => set({ minutes: e.target.value.replace(/[^\d]/g, "") })} placeholder="20" /></label>
           </div>
-          <StepGuide base={base} itemId={itemId} edit media={media ?? d.media ?? []} onChange={setMedia}
-            steps={card.steps.split(/\n+/).map((x) => x.replace(/^\s*(\d+[.)]|[-•*])\s*/, "").trim()).filter(Boolean)} />
           <label className="ed-field"><span>Allergen notes</span>
             <textarea className="input" rows={2} maxLength={2000} value={card.allergens} onChange={(e) => set({ allergens: e.target.value })} placeholder="e.g. Peanuts, celeriac, gluten" /></label>
           <label className="ed-field"><span>Storage & kitchen notes</span>
             <textarea className="input" rows={2} maxLength={2000} value={card.storage} onChange={(e) => set({ storage: e.target.value })} placeholder="e.g. Label with name, date and initials; keep in the walk-in" /></label>
+          <StepGuide base={base} itemId={itemId} edit media={media ?? d.media ?? []} onChange={setMedia}
+            steps={card.steps.split(/\n+/).map((x) => x.replace(/^\s*(\d+[.)]|[-•*])\s*/, "").trim()).filter(Boolean)} />
 
           {error && <p className="small error" role="alert">{error}</p>}
         </div>
