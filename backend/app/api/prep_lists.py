@@ -1,5 +1,5 @@
-"""Prep lists: count the prep on hand, get what to make for a day from sales, send the list to someone, and tick
-it off. The sender hears when it's all done."""
+"""Prep lists (Menu → Prep items → Prep list): count the prep on hand, get what to make for a day from sales, send
+the list to someone, and tick it off. The sender hears when it's all done."""
 
 from datetime import date, timedelta
 
@@ -115,7 +115,7 @@ async def create_prep_list(body: PrepListIn, location: Location = Depends(requir
                            title=f"{names.get(user.id, 'Someone')} sent you a prep list for {_day_label(p.for_day)}",
                            body=", ".join(f"{ln['name']} {ln['qty']:g} {_unit(ln['unit'])}" for ln in lines[:6])
                            + (f" and {len(lines) - 6} more" if len(lines) > 6 else "") + (f". {p.note}" if p.note else "."),
-                           data={"prep_list_id": p.id, "link": f"/inventory?tab=prep&list={p.id}"},
+                           data={"prep_list_id": p.id, "link": f"/menu-items?kind=prep&view=list&list={p.id}"},
                            dedupe_key=f"prep_list:{p.id}", channels=["push"])
     await session.commit()
     return _out(p, names)
@@ -173,7 +173,7 @@ async def tick(list_id: str, body: TickIn, location: Location = Depends(require_
                                title=f"{who} finished the prep list for {_day_label(p.for_day)}",
                                body=(f"All {len(lines)} items prepped: " if len(lines) > 1 else "Prepped: ")
                                + ", ".join(ln["name"] for ln in lines[:6]) + (" and more." if len(lines) > 6 else "."),
-                               data={"prep_list_id": p.id, "link": f"/inventory?tab=prep&list={p.id}"},
+                               data={"prep_list_id": p.id, "link": f"/menu-items?kind=prep&view=list&list={p.id}"},
                                dedupe_key=f"prep_done:{p.id}", channels=["push"])
     elif not finished and p.status == "done":
         p.status, p.completed_at, p.completed_by = "open", None, None

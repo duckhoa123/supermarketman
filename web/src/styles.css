@@ -1322,3 +1322,4 @@ button.mi-stat:hover { border-color: var(--basil); }
 .pl-check-qty { text-align: right; white-space: nowrap; }
 .pl-check li.is-done .pl-check-name strong, .pl-check li.is-done .pl-check-qty strong { text-decoration: line-through; color: var(--muted); }
 @media (max-width: 640px) { .pl-list-row { grid-template-columns: minmax(0, 1fr) auto; } .pl-list-row .pl-progress { display: none; } }
+.sub-seg { align-self: flex-start; }

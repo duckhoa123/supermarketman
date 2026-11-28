@@ -39,8 +39,14 @@ export default function PrepListPanel() {
   const lists = useApi<{ lists: PrepListT[]; me: string }>(`${base}/prep-lists`);
   const [notice, setNotice] = useState("");
   const open = params.get("list");
+  // Keep the rest of the address (Menu → Prep items → Prep list) and only change which list is open.
+  const go = (list: string | null) => setParams((prev) => {
+    const n = new URLSearchParams(prev);
+    if (list) n.set("list", list); else n.delete("list");
+    return n;
+  });
 
-  if (open) return <Checklist base={base} id={open} onBack={() => { setParams({ tab: "prep" }); void lists.reload(); }} />;
+  if (open) return <Checklist base={base} id={open} onBack={() => { go(null); void lists.reload(); }} />;
   if (draft) {
     return <MakeList base={base} draft={draft} onChange={setDraft} onCancel={() => setDraft(null)}
       onCreated={(p) => { setDraft(null); setNotice(p.assigned_to_name ? `Prep list sent to ${p.assigned_to_name}.` : "Prep list created."); void lists.reload(); }} />;
@@ -60,7 +66,7 @@ export default function PrepListPanel() {
         <ul className="pl-lists">
           {rows.map((p) => (
             <li key={p.id}>
-              <button className="pl-list-row" onClick={() => setParams({ tab: "prep", list: p.id })}>
+              <button className="pl-list-row" onClick={() => go(p.id)}>
                 <span className="pl-list-main">
                   <strong>Prep for {dayLabel(p.for_day)}</strong>
                   <span className="small muted">
