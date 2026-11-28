@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import FilterBar, { applyFilters, type Condition, type FilterField } from "../../components/FilterBar";
 import { ItemDialog, Dialog } from "../../components/PosDialogs";
 import { pctClass, RecipeEditor } from "../../components/RecipeEditor";
 import { useApp } from "../../context";
@@ -7,10 +8,10 @@ import NewPrep from "../../components/NewPrep";
 import RecipeView from "../../components/RecipeView";
 import { useApi } from "../../hooks";
 import { API_URL, api, type InventoryItem } from "../../lib/api";
-import { money, qty, type MenuCost, type OnHand, type RecipeReport } from "../../lib/inventory";
+import { money, qty, type MenuCost, type OnHand, type PrepCost, type RecipeReport } from "../../lib/inventory";
 
-type SortKey = "name" | "price" | "plate" | "pct" | "margin" | "sold" | "change";
-type Filter = "all" | "over" | "none";
+const yesNo = (b: boolean) => (b ? "Yes" : "No");
+const statusLabel = (s?: string) => (s === "development" ? "In development" : "Active");
 
 /** What you sell: every dish with its price, recipe, plate cost, food cost % and margin. Add, edit and delete
  * dishes (in Clover too, when it's connected), and open each dish's recipe. */
@@ -34,9 +35,13 @@ export default function MenuItems() {
   const inv = useApi<{ items: InventoryItem[] }>(`${base}/inventory`);
   const onHand = useApi<OnHand>(`${base}/inventory/on-hand`);
   const pos = useApi<{ pos: string | null }>(`${base}/pos-write`);
-  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "sold", desc: true });
-  const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
+  // Filters, like the Inventory items tab: one set per kind, kept on this device.
+  const filterKey = (k: string) => `pass.menu.filters.${k}.${location.id}`;
+  const load = (k: string) => { try { return JSON.parse(localStorage.getItem(filterKey(k)) || "[]") as Condition[]; } catch { return []; } };
+  const [menuConds, setMenuConds] = useState<Condition[]>(() => load("menu"));
+  const [prepConds, setPrepConds] = useState<Condition[]>(() => load("prep"));
+  const keep = (k: string, c: Condition[]) => { try { localStorage.setItem(filterKey(k), JSON.stringify(c)); } catch { /* storage blocked */ } };
   const [editing, setEditing] = useState<InventoryItem | "new" | null>(null);
   const [recipeFor, setRecipeFor] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
@@ -44,30 +49,36 @@ export default function MenuItems() {
   const [viewing, setViewing] = useState<string | null>(null);
   const [kind, setKind] = useState<"menu" | "prep">("menu");
   const [newPrep, setNewPrep] = useState(false);
-  const [layout, setLayout] = useState<"cards" | "table">(() => {
-    try { return localStorage.getItem("pass.menu.layout") === "table" ? "table" : "cards"; } catch { return "cards"; }
-  });
-  const chooseLayout = (l: "cards" | "table") => {
-    setLayout(l);
-    try { localStorage.setItem("pass.menu.layout", l); } catch { /* private mode */ }
-  };
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState("");
 
   const byId = useMemo(() => Object.fromEntries((inv.data?.items ?? []).map((i) => [i.id, i])), [inv.data]);
   const categories = useMemo(() => Array.from(new Set((inv.data?.items ?? []).map((i) => i.category).filter(Boolean) as string[])).sort(), [inv.data]);
-  const rows = useMemo(() => {
-    const val = (r: MenuCost): number | string => ({
-      name: r.name.toLowerCase(), price: r.price_cents, plate: r.plate_cost_cents ?? -1, pct: r.food_cost_pct ?? -1,
-      margin: r.margin_cents ?? -1, sold: filter === "none" ? r.revenue_30d_cents : r.sold_30d,
-      change: r.previous_cost_cents != null && r.plate_cost_cents != null ? r.plate_cost_cents - r.previous_cost_cents : -1e9,
-    })[sort.key];
-    const q = search.trim().toLowerCase();
-    return (report.data?.menu ?? [])
-      .filter((r) => (filter === "all" || (filter === "over" ? r.over_target : !r.has_recipe)) && (!q || r.name.toLowerCase().includes(q)))
-      .sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * (sort.desc ? -1 : 1); });
-  }, [report.data, sort, filter, search]);
+  const menuFields = useMemo<FilterField<MenuCost>[]>(() => [
+    { key: "name", label: "Name", type: "text", get: (r) => r.name },
+    { key: "category", label: "Category", type: "choice", get: (r) => r.category,
+      options: Array.from(new Set((report.data?.menu ?? []).map((r) => r.category).filter(Boolean) as string[])).sort() },
+    { key: "status", label: "Status", type: "choice", get: (r) => statusLabel(r.recipe_status), options: ["Active", "In development"] },
+    { key: "recipe", label: "Has a recipe", type: "choice", get: (r) => yesNo(r.has_recipe), options: ["Yes", "No"] },
+    { key: "over", label: "Over target", type: "choice", get: (r) => yesNo(r.over_target), options: ["Yes", "No"] },
+    { key: "price", label: "Price", type: "number", prefix: "$", get: (r) => r.price_cents / 100 },
+    { key: "plate", label: "Plate cost", type: "number", prefix: "$", get: (r) => (r.plate_cost_cents == null ? null : r.plate_cost_cents / 100) },
+    { key: "pct", label: "Food cost %", type: "number", get: (r) => r.food_cost_pct },
+    { key: "minutes", label: "Cook time (min)", type: "number", get: (r) => r.prep_minutes ?? null },
+    { key: "sold", label: "Sold in 30 days", type: "number", get: (r) => r.sold_30d },
+  ], [report.data]);
+  const prepFields = useMemo<FilterField<PrepCost>[]>(() => [
+    { key: "name", label: "Name", type: "text", get: (r) => r.name },
+    { key: "category", label: "Category", type: "choice", get: (r) => r.category ?? null,
+      options: Array.from(new Set((report.data?.prep ?? []).map((r) => r.category).filter(Boolean) as string[])).sort() },
+    { key: "status", label: "Status", type: "choice", get: (r) => statusLabel(r.recipe_status), options: ["Active", "In development"] },
+    { key: "recipe", label: "Has a recipe", type: "choice", get: (r) => yesNo(r.has_recipe), options: ["Yes", "No"] },
+    { key: "minutes", label: "Cook time (min)", type: "number", get: (r) => r.prep_minutes ?? null },
+  ], [report.data]);
+  const q = search.trim().toLowerCase();
+  const rows = useMemo(() => applyFilters((report.data?.menu ?? []).filter((r) => !q || r.name.toLowerCase().includes(q)), menuFields, menuConds)
+    .sort((a, b) => b.sold_30d - a.sold_30d || a.name.localeCompare(b.name)), [report.data, q, menuFields, menuConds]);
+  const preps = useMemo(() => applyFilters((report.data?.prep ?? []).filter((r) => !q || r.name.toLowerCase().includes(q)), prepFields, prepConds)
+    .sort((a, b) => a.name.localeCompare(b.name)), [report.data, q, prepFields, prepConds]);
 
   async function reload() {
     await Promise.all([report.reload(), inv.reload(), onHand.reload()]);
@@ -80,33 +91,21 @@ export default function MenuItems() {
     const what = list.length === 1 ? `“${list[0].name}”` : `${list.length} items`;
     const where = fromPos ? ` They're deleted in ${p![0].toUpperCase()}${p!.slice(1)} too.` : "";
     if (!window.confirm(`Delete ${what}?${where} Past sales keep their history. This can't be undone.`)) return;
-    setDeleting(true);
     try {
       const r = await api<{ deleted: number; failed: { name: string; error: string }[] }>(
         `${base}/items/delete`, { method: "POST", body: { ids: list.map((i) => i.id) } });
       setNotice(`Deleted ${r.deleted} item${r.deleted === 1 ? "" : "s"}.`
         + (r.failed.length ? ` Not deleted: ${r.failed.map((f) => f.name).join(", ")} (${r.failed[0].error})` : ""));
-      setPicked(new Set());
       setEditing(null);
       await reload();
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Couldn't delete.");
-    } finally {
-      setDeleting(false);
     }
   }
 
   if (report.error) return <p className="error">{report.error}</p>;
   if (!report.data) return <p className="muted">Loading…</p>;
   const d = report.data;
-  const noRecipe = d.menu.filter((r) => !r.has_recipe).length;
-  const th = (key: SortKey, label: string, num = true) => (
-    <th className={`${num ? "num" : ""} sortable`} aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"}
-      onClick={() => setSort({ key, desc: sort.key === key ? !sort.desc : key !== "name" })}>
-      {label}{sort.key === key ? (sort.desc ? " ↓" : " ↑") : ""}
-    </th>
-  );
-  const allPicked = rows.length > 0 && rows.every((r) => picked.has(r.id));
 
   return (
     <div className="stack">
@@ -133,9 +132,12 @@ export default function MenuItems() {
       {kind === "prep" && (
         <>
           <div className="spread inv-toolbar">
-            <p className="small muted" style={{ margin: 0 }}>Made in the kitchen with their own recipe (broths, sauces, doughs), used in menu items
-              and in other prep items. One batch makes a set amount.</p>
-            <button className="btn primary" onClick={() => setNewPrep(true)}>+ New prep item</button>
+            <FilterBar fields={prepFields} conditions={prepConds} onChange={(c) => { setPrepConds(c); keep("prep", c); }}>
+              <input className="input fb-search" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
+            </FilterBar>
+            <div className="row">
+              <button className="btn primary" onClick={() => setNewPrep(true)}>+ New prep item</button>
+            </div>
           </div>
           {newPrep && (
             <div className="panel" style={{ padding: 14 }}>
@@ -144,7 +146,7 @@ export default function MenuItems() {
             </div>
           )}
           <div className="dish-grid">
-            {d.prep.map((pr) => (
+            {preps.map((pr) => (
               <button key={pr.id} className="dish-card" onClick={() => setViewing(pr.id)}>
                 <div className="dish-photo">
                   {d.logo_path ? <img src={`${API_URL}${d.logo_path}`} alt="" loading="lazy" />
@@ -163,116 +165,46 @@ export default function MenuItems() {
               </button>
             ))}
           </div>
-          {d.prep.length === 0 && !newPrep && <p className="empty">No prep items yet. Add your broths, sauces and doughs here, or from a menu item's recipe.</p>}
+          {preps.length === 0 && !newPrep && <p className="empty">{d.prep.length ? "No prep items match." : "No prep items yet. Add your broths, sauces and doughs: made in the kitchen with their own recipe, and used in menu items."}</p>}
         </>
       )}
 
       {kind === "menu" && <>
       <div className="spread inv-toolbar">
-        <div className="chips" role="group" aria-label="Show">
-          <button className={filter === "all" ? "chip on" : "chip"} onClick={() => setFilter("all")}>All <b>{d.menu.length}</b></button>
-          <button className={filter === "over" ? "chip on" : "chip"} onClick={() => setFilter("over")}>Over target <b>{d.over_target}</b></button>
-          <button className={filter === "none" ? "chip on" : "chip"} onClick={() => { setFilter("none"); setSort({ key: "sold", desc: true }); }}>No recipe <b>{noRecipe}</b></button>
-        </div>
+        <FilterBar fields={menuFields} conditions={menuConds} onChange={(c) => { setMenuConds(c); keep("menu", c); }}>
+          <input className="input fb-search" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </FilterBar>
         <div className="row">
-          <div className="seg" role="group" aria-label="Layout">
-            <button className={layout === "cards" ? "on" : ""} onClick={() => chooseLayout("cards")} title="Cards">▦ Cards</button>
-            <button className={layout === "table" ? "on" : ""} onClick={() => chooseLayout("table")} title="Cost table">☰ Table</button>
-          </div>
-          <input className="input" style={{ width: 170 }} placeholder="Search dishes" value={search} onChange={(e) => setSearch(e.target.value)} />
-          {picked.size > 0 && (
-            <button className="btn danger" disabled={deleting}
-              onClick={() => void remove(Array.from(picked).map((id) => byId[id]).filter(Boolean))}>
-              {deleting ? "Deleting…" : `Delete ${picked.size} selected`}
-            </button>
-          )}
           <button className="btn" onClick={() => setSettings(true)} title="Food cost targets and how ingredients are costed">⚙ Cost settings</button>
           <button className="btn" onClick={() => setImporting(true)} title="Add new menu items and their recipes from your menu">✨ Import menu</button>
           <button className="btn primary" onClick={() => setEditing("new")}>+ Add item</button>
         </div>
       </div>
 
-      {layout === "cards" && (
-        <>
-          <p className="small muted" style={{ margin: 0 }}>{rows.length} menu item{rows.length === 1 ? "" : "s"}</p>
-          <div className="dish-grid">
-            {rows.map((r) => (
-              <button key={r.id} className={`dish-card ${r.over_target ? "is-over" : ""}`} onClick={() => setViewing(r.id)}>
-                <div className="dish-photo">
-                  {d.logo_path ? <img src={`${API_URL}${d.logo_path}`} alt="" loading="lazy" />
-                    : <span className="dish-initial" aria-hidden>{r.name.trim().charAt(0).toUpperCase()}</span>}
-                </div>
-                <div className="dish-body">
-                  <span className="dish-pill">{r.category || "Menu"} · Menu item{r.recipe_status === "development" ? " · In development" : ""}</span>
-                  <h3 className="dish-name">{r.name}</h3>
-                  <p className="dish-desc">{r.description || " "}</p>
-                </div>
-                <div className="dish-foot">
-                  <span className="dish-fact">{CLOCK}{r.prep_minutes ? minutes(r.prep_minutes) : <span className="faint">– min</span>}</span>
-                  <span>{money(r.price_cents)}</span>
-                  <span className={r.food_cost_pct != null ? pctClass(r.food_cost_pct, r.target_pct) : "muted"}>
-                    {r.food_cost_pct != null ? `${r.food_cost_pct}% cost` : r.has_recipe ? "Recipe set" : "No recipe"}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-          {rows.length === 0 && <p className="empty">{d.menu.length ? (filter === "none" ? "Every dish has a recipe." : "No dishes match.") : "No menu items yet. Import your menu or add one."}</p>}
-        </>
-      )}
-
-      {layout === "table" && <div className="panel table-wrap inv-table-wrap">
-        <table className="data inv-cost-table">
-          <thead><tr>
-            <th className="sortable" style={{ width: 28 }}>
-              <input type="checkbox" aria-label="Select all dishes" checked={allPicked}
-                onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />
-            </th>
-            {th("name", "Dish", false)}{th("price", "Price")}{th("plate", "Plate cost")}{th("pct", "Food cost")}
-            <th className="num">Suggested</th>{th("margin", "Margin")}{th("change", "Change")}{th("sold", filter === "none" ? "Sales 30d" : "Sold 30d")}<th />
-          </tr></thead>
-          <tbody>
-            {rows.map((r) => {
-              const item = byId[r.id];
-              return (
-                <tr key={r.id} className={`${r.over_target ? "inv-over" : ""} ${picked.has(r.id) ? "picked" : ""}`}>
-                  <td className="menu-pick">
-                    <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(r.id)}
-                      onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} />
-                  </td>
-                  <td data-label="Dish">
-                    <strong>{r.name}</strong>{item?.provider === "clover" && <span className="pill" style={{ marginLeft: 6 }}>Clover</span>}
-                    {r.category && <div className="small muted">{r.category}</div>}
-                  </td>
-                  <td data-label="Price" className="num">{money(r.price_cents)}</td>
-                  <td data-label="Plate cost" className={`num ${r.has_recipe ? "" : "m-hide"}`}>{r.has_recipe ? <>{money(r.plate_cost_cents)}{!r.complete && <span className="pill warn tip tip-left" tabIndex={0} data-tip="Some ingredients have no cost yet" style={{ marginLeft: 4, textDecoration: "none" }}>!</span>}</> : <span className="muted">–</span>}</td>
-                  <td data-label="Food cost" className={`num ${pctClass(r.food_cost_pct, r.target_pct)} ${r.has_recipe ? "" : "m-hide"}`}>
-                    {r.food_cost_pct != null ? <><strong>{r.food_cost_pct}%</strong> <span className="small muted">/ {r.target_pct}%</span></> : "–"}
-                  </td>
-                  <td data-label="Suggested" className={`num ${r.over_target ? "" : "m-hide"}`}>{r.over_target ? money(r.suggested_price_cents) : <span className="muted">–</span>}</td>
-                  <td data-label="Margin" className={`num ${r.has_recipe ? "" : "m-hide"}`}>{money(r.margin_cents)}</td>
-                  <td data-label="Change" className={`num ${r.previous_cost_cents != null ? "" : "m-hide"}`}>
-                    {r.previous_cost_cents != null && r.plate_cost_cents != null ? (
-                      <span className={`tip tip-left ${r.plate_cost_cents > r.previous_cost_cents ? "error" : "good-text"}`} tabIndex={0}
-                        data-tip={`Plate cost was ${money(r.previous_cost_cents)}${r.previous_at ? ` until ${new Date(r.previous_at).toLocaleDateString()}` : ""}`}>
-                        {r.plate_cost_cents > r.previous_cost_cents ? "+" : "−"}{money(Math.abs(r.plate_cost_cents - r.previous_cost_cents))}
-                      </span>
-                    ) : <span className="muted">–</span>}
-                  </td>
-                  <td data-label={filter === "none" ? "Sales 30d" : "Sold 30d"} className="num">{filter === "none" ? money(r.revenue_30d_cents, 0) : qty(r.sold_30d)}</td>
-                  <td className="num inv-actions">
-                    <button className={`btn small ${r.has_recipe ? "" : "primary"}`} onClick={() => setRecipeFor(r.id)}>{r.has_recipe ? "Recipe" : "+ Recipe"}</button>
-                    {item && <button className="btn small" onClick={() => setEditing(item)}>Edit</button>}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {rows.length === 0 && (
-          <p className="empty">{d.menu.length ? (filter === "none" ? "Every dish has a recipe." : "No dishes match.") : "No menu items with a price yet. Add one, or connect Clover in Settings."}</p>
-        )}
-      </div>}
+      <p className="small muted" style={{ margin: 0 }}>{rows.length} menu item{rows.length === 1 ? "" : "s"}</p>
+      <div className="dish-grid">
+        {rows.map((r) => (
+          <button key={r.id} className={`dish-card ${r.over_target ? "is-over" : ""}`} onClick={() => setViewing(r.id)}>
+            <div className="dish-photo">
+              {d.logo_path ? <img src={`${API_URL}${d.logo_path}`} alt="" loading="lazy" />
+                : <span className="dish-initial" aria-hidden>{r.name.trim().charAt(0).toUpperCase()}</span>}
+            </div>
+            <div className="dish-body">
+              <span className="dish-pill">{r.category || "Menu"} · Menu item{r.recipe_status === "development" ? " · In development" : ""}</span>
+              <h3 className="dish-name">{r.name}</h3>
+              <p className="dish-desc">{r.description || " "}</p>
+            </div>
+            <div className="dish-foot">
+              <span className="dish-fact">{CLOCK}{r.prep_minutes ? minutes(r.prep_minutes) : <span className="faint">– min</span>}</span>
+              <span>{money(r.price_cents)}</span>
+              <span className={r.food_cost_pct != null ? pctClass(r.food_cost_pct, r.target_pct) : "muted"}>
+                {r.food_cost_pct != null ? `${r.food_cost_pct}% cost` : r.has_recipe ? "Recipe set" : "No recipe"}
+              </span>
+            </div>
+          </button>
+        ))}
+      </div>
+      {rows.length === 0 && <p className="empty">{d.menu.length ? "No menu items match." : "No menu items yet. Import your menu or add one."}</p>}
 
       </>}
 
