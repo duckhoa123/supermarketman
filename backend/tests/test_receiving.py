@@ -1,12 +1,13 @@
 """Scanning supplier invoices into the receiving log, stock updates and price-change alerts."""
 
 import unittest
+from datetime import timedelta
 
 from sqlalchemy import select
 
 from app.agent.llm import LLMResult
 from app.agent.pricing import Usage
-from app.models import AIUsage, Alert, InvoiceScan, Item, ReceivedLine, Supplier
+from app.models import AIUsage, Alert, InvoiceScan, Item, ReceivedLine, Supplier, utcnow
 from app.services import invoice_math as im
 from app.services.jobs import run_pending
 from tests.conftest import INTRUDER, OWNER, parse_sse, text_result, tool_result
@@ -19,9 +20,13 @@ def invoice_result(**fields) -> LLMResult:
                      stop_reason="tool_use", usage=Usage(input_tokens=1800, output_tokens=300))
 
 
+# Dated from today, not fixed dates that age out: inside the 8 weeks the weekly cost of a price change counts, and
+# before the demo's own sample deliveries (24 days ago and later), so the first has no earlier price to compare.
+FIRST_DAY = utcnow().date() - timedelta(days=40)
+SECOND_DAY = utcnow().date() - timedelta(days=30)
 DAIRY_1 = dict(
     supplier_name="Harbour Dairy & Deli", supplier_email="accounts@harbourdairy.example", invoice_number="HD-2041",
-    invoice_date="2026-10-01", subtotal=71.0, tax=0.0, total=71.0,
+    invoice_date=FIRST_DAY.isoformat(), subtotal=71.0, tax=0.0, total=71.0,
     lines=[
         {"description": "Burrata 125g x 6", "qty": 6, "unit": "ea", "unit_price": 7.50, "line_total": 45.0},
         {"description": "Mascarpone 500g", "qty": 2, "unit": "tub", "unit_price": 10.50, "line_total": 21.0},
@@ -144,7 +149,8 @@ async def test_scan_review_confirm_then_price_change_alert(client, session, demo
                               headers=OWNER)).status_code == 409  # already confirmed
 
     # Next delivery: burrata up from $7.50 to $8.40 (+12%), mascarpone unchanged.
-    second_fields = {**DAIRY_1, "invoice_number": "HD-2077", "invoice_date": "2026-10-15", "subtotal": 76.4, "lines": [
+    second_fields = {**DAIRY_1, "invoice_number": "HD-2077", "invoice_date": SECOND_DAY.isoformat(), "subtotal": 76.4,
+                     "lines": [
         {"description": "Burrata 125g x 6", "qty": 6, "unit": "ea", "unit_price": 8.40, "line_total": 50.4},
         {"description": "Mascarpone 500g", "qty": 2, "unit": "tub", "unit_price": 10.50, "line_total": 21.0},
         {"description": "Delivery fee", "qty": 1, "unit_price": 5.0, "line_total": 5.0, "kind": "fee"},
@@ -158,7 +164,7 @@ async def test_scan_review_confirm_then_price_change_alert(client, session, demo
 
     alert = await session.scalar(select(Alert).where(Alert.dedupe_key == f"price:{second['id']}"))
     assert alert.title == "Remy: Burrata 125g x 6 is up 12% at Harbour Dairy & Deli (demo)"
-    assert "$8.40 per ea, was $7.50 on 01 Oct (+12%)" in alert.body and "a week" in alert.body
+    assert f"$8.40 per ea, was $7.50 on {FIRST_DAY:%d %b} (+12%)" in alert.body and "a week" in alert.body
     assert alert.data["from_agent"] == "restaurant_manager"
     changes = (await client.get(f"/locations/{demo_location_id}/price-changes", headers=OWNER)).json()
     ours = [c for c in changes["changes"] if c["invoice_number"] == "HD-2077"]
