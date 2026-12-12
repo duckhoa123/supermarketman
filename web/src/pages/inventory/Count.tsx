@@ -14,9 +14,10 @@ type Draft = { client_id: string; area?: string; started_at: string; expected: R
   counts: Record<string, string>; times?: Record<string, string> };  // times: when each item was counted
 
 const showUnit = (u: string | null | undefined) => (u === "l" ? "L" : u || "each");
+const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-/** Count: start a count, type what's on the shelf for each inventory item, submit. Stock is updated straight
- * away; the owner is told when staff submit, and about any big difference. */
+/** Count: start a count, type what's on the shelf for each inventory item, and send it. Staff send it to the owner to
+ * approve, and stock changes once it's approved; an owner's or manager's own count applies at once. */
 export default function CountPanel() {
   const { location } = useApp();
   const base = `/locations/${location.id}`;
@@ -32,6 +33,7 @@ export default function CountPanel() {
   // Everything that's bought and kept in stock. Prep items aren't stocked on their own, so they're left off.
   const countable = useMemo(() => (data?.items ?? []).filter((i) => !i.is_prep).sort((a, b) => a.name.localeCompare(b.name)), [data]);
   const opened = params.get("count");
+  const waiting = (history.data?.counts ?? []).filter((c) => c.status === "submitted");
   const reviewing = opened ? history.data?.counts.find((c) => c.id === opened) ?? null : null;
 
   async function start() {
@@ -51,7 +53,7 @@ export default function CountPanel() {
 
   if (draft) {
     return (
-      <CountSheet base={base} draft={draft} items={countable.filter((i) => i.id in draft.expected)} onChange={setDraft}
+      <CountSheet base={base} draft={draft} items={countable.filter((i) => i.id in draft.expected)} manage={data.can_manage} onChange={setDraft}
         onCancel={() => { if (window.confirm("Throw this count away? Nothing you've entered is kept.")) setDraft(null); }}
         onDone={(r) => { setDraft(null); setResult(r); void history.reload(); void onHand.reload(); }} />
     );
@@ -67,11 +69,34 @@ export default function CountPanel() {
       <div className="panel spread">
         <div>
           <h2 style={{ margin: 0 }}>Count your stock</h2>
-          <p className="small muted" style={{ margin: "4px 0 0" }}>Type what's on the shelf for each item, then submit: stock is updated straight away.</p>
+          <p className="small muted" style={{ margin: "4px 0 0" }}>
+            {data.can_manage ? "Type what's on the shelf for each item, then submit: your own count updates stock straight away."
+              : "Type what's on the shelf for each item, then send it to the owner. Stock changes once they approve it."}
+          </p>
         </div>
         <button className="btn primary" onClick={() => void start()} disabled={!countable.length}>Start count</button>
       </div>
       {!countable.length && <p className="small muted">Nothing to count yet: add items on the Inventory items tab.</p>}
+
+      {data.can_manage && waiting.length > 0 && (
+        <div className="panel">
+          <h2>Waiting for your approval</h2>
+          <ul className="pl-lists">
+            {waiting.map((c) => (
+              <li key={c.id}>
+                <button className="pl-list-row" style={{ gridTemplateColumns: "minmax(0, 1fr) auto auto" }} onClick={() => setParams({ tab: "count", count: c.id })}>
+                  <span className="pl-list-main">
+                    <strong>{c.counted_by ?? "Someone"}'s count</strong>
+                    <span className="small muted">{when(c.counted_at)} · {c.items} items, {c.changed} different{c.big ? ` · ${c.big} big` : ""}</span>
+                  </span>
+                  <strong className={c.variance_cents && c.variance_cents < 0 ? "error" : ""}>{money(c.variance_cents)}</strong>
+                  <span className="btn small primary">Review</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="panel">
         <h2>Recent counts</h2>
@@ -83,10 +108,14 @@ export default function CountPanel() {
               <tbody>
                 {history.data!.counts.map((c) => (
                   <tr key={c.id} className="clickable" onClick={() => setParams({ tab: "count", count: c.id })}>
-                    <td>{new Date(c.counted_at).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td>
+                    <td>{when(c.counted_at)}</td>
                     <td>{c.counted_by ?? "–"}</td><td className="num">{c.items}</td><td className="num">{c.changed}</td>
                     {data.can_manage && <td className={`num ${c.variance_cents && c.variance_cents < 0 ? "error" : ""}`}>{money(c.variance_cents)}</td>}
-                    <td>{c.big ? <span className="pill low">{c.big} big</span> : c.status === "submitted" ? <span className="pill warn">not applied</span> : null}</td>
+                    <td className="nowrap">
+                      {c.status === "submitted" ? <span className="pill warn">Waiting for approval</span>
+                        : c.status === "rejected" ? <span className="pill">Recount asked</span> : <span className="pill good">Approved</span>}
+                      {c.big ? <span className="pill low" style={{ marginLeft: 6 }}>{c.big} big</span> : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -102,8 +131,8 @@ export default function CountPanel() {
   );
 }
 
-function CountSheet({ base, draft, items, onChange, onCancel, onDone }: {
-  base: string; draft: Draft; items: StockItem[]; onChange: (d: Draft) => void; onCancel: () => void;
+function CountSheet({ base, draft, items, manage, onChange, onCancel, onDone }: {
+  base: string; draft: Draft; items: StockItem[]; manage: boolean; onChange: (d: Draft) => void; onCancel: () => void;
   onDone: (r: Count | "queued") => void;
 }) {
   const [search, setSearch] = useState("");
@@ -172,7 +201,7 @@ function CountSheet({ base, draft, items, onChange, onCancel, onDone }: {
       </ol>
       {/* Submit on the left: the assistant sits in the bottom-right corner. */}
       <div className="inv-sheet-foot" style={{ justifyContent: "flex-start" }}>
-        <button className="btn primary" disabled={busy || !counted} onClick={() => void submit()}>{busy ? "Submitting…" : "Submit"}</button>
+        <button className="btn primary" disabled={busy || !counted} onClick={() => void submit()}>{busy ? "Sending…" : manage ? "Submit" : "Send for approval"}</button>
         <span className="small"><strong>{counted}</strong> of {items.length} counted</span>
       </div>
     </div>
@@ -205,11 +234,12 @@ function CountResult({ count, manage }: { count: Count; manage: boolean }) {
   return (
     <div className="panel stack" style={{ gap: 8 }}>
       <div className="spread">
-        <h2 style={{ margin: 0 }}>Count submitted: stock updated</h2>
+        <h2 style={{ margin: 0 }}>{count.status === "submitted" ? "Sent to the owner for approval" : "Count submitted: stock updated"}</h2>
         {manage && <strong className={count.variance_cents && count.variance_cents < 0 ? "error" : ""}>{money(count.variance_cents)}</strong>}
       </div>
       <p className="small muted" style={{ margin: 0 }}>
-        {count.changed} of {count.items} items differed from Pass{count.big ? `; ${count.big} big difference${count.big === 1 ? "" : "s"}, and the owner has been told` : ""}.
+        {count.changed} of {count.items} items differed from Pass{count.big ? `, ${count.big} by a lot` : ""}.
+        {count.status === "submitted" ? " Stock changes once it's approved; you'll get a notification." : ""}
       </p>
       <CountLines count={count} manage={manage} />
     </div>
@@ -221,27 +251,49 @@ function CountDialog({ base, count, manage, onClose, onApplied }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // A count sent before counts applied straight away may still be waiting: a manager can apply it.
-  async function apply() {
+  const [recount, setRecount] = useState(false);
+  const [note, setNote] = useState("");
+  const pending = count.status === "submitted" && manage;
+  async function decide(path: "approve" | "reject") {
     setBusy(true);
     try {
-      await api(`${base}/stock-counts/${count.id}/approve`, { method: "POST" });
+      await api(`${base}/stock-counts/${count.id}/${path}`, { method: "POST", ...(path === "reject" ? { body: { note } } : {}) });
       onApplied();
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't apply it.");
+      setError(e instanceof Error ? e.message : "Couldn't save that.");
       setBusy(false);
     }
   }
   return (
-    <Dialog title="Count" onClose={onClose} width="min(720px, 100%)"
-      footer={count.status === "submitted" && manage ? <button className="btn primary" style={{ marginLeft: "auto" }} disabled={busy} onClick={() => void apply()}>Apply to stock</button> : undefined}>
+    <Dialog title={`${count.counted_by ?? "Someone"}'s count`} onClose={onClose} width="min(720px, 100%)"
+      footer={pending ? (
+        <div className="row" style={{ width: "100%" }}>
+          {recount ? (
+            <>
+              <button className="btn" onClick={() => setRecount(false)} disabled={busy}>Back</button>
+              <span style={{ flex: 1 }} />
+              <button className="btn primary" disabled={busy} onClick={() => void decide("reject")}>Ask to count again</button>
+            </>
+          ) : (
+            <>
+              <button className="btn" onClick={() => setRecount(true)} disabled={busy}>Ask to count again</button>
+              <span style={{ flex: 1 }} />
+              <button className="btn primary" disabled={busy} onClick={() => void decide("approve")}>Approve</button>
+            </>
+          )}
+        </div>
+      ) : undefined}>
       <p className="small muted" style={{ margin: 0 }}>
-        Counted by {count.counted_by ?? "someone"} on {new Date(count.counted_at).toLocaleString()}.
+        Counted on {new Date(count.counted_at).toLocaleString()}.
         {manage && <> Difference: <strong>{money(count.variance_cents)}</strong>.</>}
-        {count.status === "submitted" ? " Not applied to stock yet." : count.status === "rejected" ? " Thrown away: stock didn't change." : ""}
+        {count.status === "submitted" ? (manage ? " Approving it updates stock with these amounts." : " Waiting for the owner to approve it.")
+          : count.status === "rejected" ? " A recount was asked for: stock didn't change." : count.approved_by ? ` Approved by ${count.approved_by}.` : ""}
       </p>
-      <CountLines count={count} manage={manage} />
+      {recount ? (
+        <label className="ed-field"><span>Note for {count.counted_by ?? "them"} (optional)</span>
+          <textarea className="input" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Check the top shelf in the walk-in" /></label>
+      ) : <CountLines count={count} manage={manage} />}
       {error && <p className="small error">{error}</p>}
     </Dialog>
   );

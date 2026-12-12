@@ -13,6 +13,7 @@ const KIND: Record<string, { label: string; tone: string }> = {
   integration_error: { label: "Connection", tone: "low" },
   count_submitted: { label: "Count", tone: "" },
   count_big_gap: { label: "Count gap", tone: "warn" },
+  count_approved: { label: "Count", tone: "good" },
   count_recount: { label: "Recount", tone: "low" },
   prep_list: { label: "Prep list", tone: "warn" },
   prep_done: { label: "Prep done", tone: "good" },

@@ -5,7 +5,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import AuthUser, current_user
@@ -15,7 +15,7 @@ from app.integrations.reviews.google import get_google_client
 from app.models import Alert, AlertRule, DiningTable, Item, Location, Review, utcnow
 from app.services import analytics, demo_data, pos_import, pos_write
 from app.services.integration_store import access_token, get_integration
-from app.tenancy import require_location, require_manager, require_owner
+from app.tenancy import require_location, require_manager, require_owner, user_role
 
 router = APIRouter(prefix="/locations/{location_id}", tags=["restaurant"])
 
@@ -299,10 +299,13 @@ async def get_alerts(unread_only: bool = False, limit: int = Query(50, le=200),
     stmt = select(Alert).where(_visible(location, user))
     if unread_only:
         stmt = stmt.where(Alert.read_at.is_(None))
-    alerts = list(await session.scalars(stmt.order_by(Alert.created_at.desc()).limit(limit)))
-    unread = await session.scalar(
-        select(func.count(Alert.id)).where(_visible(location, user), Alert.read_at.is_(None))
-    )
+    staff = await user_role(session, user.id, location) not in ("owner", "manager")
+    alerts = list(await session.scalars(stmt.order_by(Alert.created_at.desc()).limit(limit * 2 if staff else limit)))
+    unread_rows = list(await session.scalars(select(Alert).where(_visible(location, user), Alert.read_at.is_(None))))
+    if staff:  # counts to approve and money are for owners and managers
+        alerts = [a for a in alerts if not (a.data or {}).get("managers_only")][:limit]
+        unread_rows = [a for a in unread_rows if not (a.data or {}).get("managers_only")]
+    unread = len(unread_rows)
     return {
         "unread": unread or 0,
         "alerts": [

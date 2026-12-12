@@ -121,6 +121,8 @@ async def deliver_alert(session: AsyncSession, alert_id: str) -> dict:
         if location is None:
             return {"status": "missing"}
         stmt = stmt.join(OrgMember, OrgMember.user_id == User.id).where(OrgMember.org_id == location.org_id)
+        if (alert.data or {}).get("managers_only"):  # costs and approvals: not for line staff
+            stmt = stmt.where(OrgMember.role.in_(("owner", "manager")))
     members = list(await session.execute(stmt))
     already = {
         (d.user_id, d.channel)

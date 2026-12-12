@@ -421,7 +421,7 @@ class CountIn(BaseModel):
     lines: list[CountLine] = Field(min_length=1, max_length=2000)
     counted_at: datetime | None = None
     started_at: datetime | None = None
-    approve: bool = True  # ignored: a count updates stock as soon as it's submitted
+    approve: bool = True  # ignored: an owner's or manager's count applies at once, staff's waits for approval
 
 
 def count_out(c: StockCount, names: dict[str, str], manager: bool) -> dict:
@@ -430,6 +430,7 @@ def count_out(c: StockCount, names: dict[str, str], manager: bool) -> dict:
         lines = [{k: v for k, v in ln.items() if k != "value_cents"} for ln in lines]
     return {"id": c.id, "area": c.area_name, "storage_area_id": c.storage_area_id, "status": c.status,
             "counted_at": c.counted_at.isoformat(), "counted_by": names.get(c.counted_by or ""),
+            "counted_by_id": c.counted_by,
             "started_at": c.started_at.isoformat() if c.started_at else None,
             "approved_by": names.get(c.approved_by or ""),
             "approved_at": c.approved_at.isoformat() if c.approved_at else None,
@@ -441,26 +442,27 @@ def count_out(c: StockCount, names: dict[str, str], manager: bool) -> dict:
 @router.post("/stock-counts")
 async def submit_count(body: CountIn, location: Location = Depends(require_location),
                        user: AuthUser = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    """A finished count from the phone (perhaps made offline): the counted amounts go straight into stock. The owner
-    and managers are told when staff submit one, and about any big difference. Sending the same count twice is safe."""
+    """A finished count from the phone (perhaps made offline). Staff send it to the owner to approve: stock changes
+    only once it's approved. An owner's or manager's own count applies at once. Sending the same count twice is safe."""
     manager = await _manager(session, user, location)
     try:
         count = await inv.submit_count(session, location, client_id=body.client_id, area_id=body.storage_area_id,
                                        lines=[ln.model_dump() for ln in body.lines], user_id=user.id,
-                                       counted_at=body.counted_at, started_at=body.started_at, approve=True)
+                                       counted_at=body.counted_at, started_at=body.started_at, approve=manager)
     except inv.InventoryError as exc:
         raise _422(exc) from exc
     names = await _names(session, {user.id})
     await _tell_managers_count(session, location, count, names.get(user.id) or "Someone", by_staff=not manager)
-    await restock.queue_check(session, location)
+    if count.status == "approved":
+        await restock.queue_check(session, location)
     await session.commit()
     return count_out(count, names, manager)
 
 
 async def _tell_managers_count(session: AsyncSession, location: Location, count: StockCount, who: str,
                                by_staff: bool) -> None:
-    """Staff submitted a count: tell the owner and managers. Any big difference (a lot of money, or a large share
-    of what Pass expected) is named, item by item, whoever counted."""
+    """Staff sent a count for approval: tell the owner and managers. Any big difference (a lot of money, or a large
+    share of what Pass expected) is named, item by item, whoever counted."""
     from app.money import fmt_money
     from app.services.alerts import create_alert
 
@@ -478,17 +480,19 @@ async def _tell_managers_count(session: AsyncSession, location: Location, count:
     gaps = "; ".join(gap(ln) for ln in big[:5]) + (f"; and {len(big) - 5} more" if len(big) > 5 else "")
     day = count.counted_at.astimezone(ZoneInfo(location.timezone)).date().isoformat()
     if by_staff:
-        title = f"{who} submitted a count" + (f": {len(big)} big difference{'s' if len(big) != 1 else ''}" if big else "")
-        body = (f"{len(lines)} item{'s' if len(lines) != 1 else ''} counted and stock updated. {changed} differed "
-                f"from Pass ({fmt_money(count.variance_cents, location.currency)}).")
+        title = (f"{who} sent a count for approval"
+                 + (f": {len(big)} big difference{'s' if len(big) != 1 else ''}" if big else ""))
+        body = (f"{len(lines)} item{'s' if len(lines) != 1 else ''} counted, {changed} different from Pass "
+                f"({fmt_money(count.variance_cents, location.currency)}).")
         if big:
             body += f" Big differences: {gaps}."
+        body += " Approve it to update stock, or ask for a recount."
     else:
         title = f"Big difference{'s' if len(big) != 1 else ''} in a count"
         body = f"{who}'s count: {gaps}. Stock is updated; worth checking for waste, theft or a recipe that's off."
     await create_alert(session, location, kind="count_big_gap" if big else "count_submitted", title=title, body=body,
                        data={"count_id": count.id, "link": f"/inventory?tab=count&count={count.id}", "day": day},
-                       dedupe_key=f"count:{count.id}", channels=["push"])
+                       dedupe_key=f"count:{count.id}", channels=["push"], managers_only=True)
 
 
 @router.get("/stock-counts")
@@ -520,9 +524,29 @@ async def approve_count(count_id: str, location: Location = Depends(require_mana
         await inv.approve_count(session, count, user.id)
     except inv.InventoryError as exc:
         raise HTTPException(409, str(exc)) from exc
+    await _tell_counter(session, location, count, user.id, approved=True)
     await restock.queue_check(session, location)
     await session.commit()
     return count_out(count, await _names(session, {count.counted_by, user.id}), True)
+
+
+async def _tell_counter(session: AsyncSession, location: Location, count: StockCount, by: str, approved: bool,
+                        note: str = "") -> None:
+    """Let the person who counted know their count was approved, or that it needs counting again (just them)."""
+    from app.services.alerts import create_alert
+
+    if not count.counted_by or count.counted_by == by:
+        return
+    who = (await _names(session, {by})).get(by) or "The owner"
+    if approved:
+        title, body = f"{who} approved your count", "Stock is updated with what you counted."
+    else:
+        title = f"{who} asked you to count again"
+        body = note or "Your count wasn't approved, so stock didn't change. Start a new count."
+    await create_alert(session, location, kind="count_approved" if approved else "count_recount", title=title,
+                       body=body, data={"count_id": count.id, "link": f"/inventory?tab=count&count={count.id}"},
+                       dedupe_key=f"{'approved' if approved else 'recount'}:{count.id}", channels=["push"],
+                       for_user=count.counted_by)
 
 
 class RecountIn(BaseModel):
@@ -531,19 +555,14 @@ class RecountIn(BaseModel):
 
 @router.post("/stock-counts/{count_id}/reject")
 async def reject_count(count_id: str, body: RecountIn | None = None, location: Location = Depends(require_manager),
-                       session: AsyncSession = Depends(get_session)):
-    """Ask for a recount: this count is set aside (stock doesn't change) and the team is told to count again."""
-    from app.services.alerts import create_alert
-
+                       user: AuthUser = Depends(current_user), session: AsyncSession = Depends(get_session)):
+    """Ask for a recount: this count is set aside (stock doesn't change) and whoever counted is told to count again."""
     count = await _count(session, location, count_id)
     if count.status != "submitted":
         raise HTTPException(409, f"This count is already {count.status}")
     count.status = "rejected"
-    note = (body.note or "").strip() if body else ""
-    await create_alert(session, location, kind="count_recount", title=f"Please count {count.area_name} again",
-                       body=note or "The manager asked for a recount. Start a new count of this area.",
-                       data={"count_id": count.id, "link": "/inventory?tab=count"},
-                       dedupe_key=f"recount:{count.id}", channels=["push"])
+    await _tell_counter(session, location, count, user.id, approved=False,
+                        note=(body.note or "").strip() if body else "")
     await session.commit()
     return {"ok": True}
 
@@ -562,6 +581,7 @@ async def approve_counts(body: ApproveIn, location: Location = Depends(require_m
                                                                 StockCount.status == "submitted")
                                        .order_by(StockCount.counted_at)):
         await inv.approve_count(session, count, user.id)
+        await _tell_counter(session, location, count, user.id, approved=True)
         done += 1
     if done:
         await restock.queue_check(session, location)
