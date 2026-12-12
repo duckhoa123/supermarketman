@@ -137,9 +137,10 @@ export default function MenuItems() {
       </div>
 
       {kind === "prep" && (
+        // One sub-tab: Prep list. Prep items (above) goes back to the prep item cards.
         <div className="seg sub-seg" role="tablist" aria-label="Prep items">
-          <button role="tab" aria-selected={prepView === "items"} className={prepView === "items" ? "on" : ""} onClick={() => setPrepView("items")}>Prep items</button>
-          <button role="tab" aria-selected={prepView === "list"} className={prepView === "list" ? "on" : ""} onClick={() => setPrepView("list")}>Prep list</button>
+          <button role="tab" aria-selected={prepView === "list"} className={prepView === "list" ? "on" : ""}
+            onClick={() => setPrepView(prepView === "list" ? "items" : "list")}>Prep list</button>
         </div>
       )}
       {kind === "prep" && prepView === "list" && <PrepListPanel />}
