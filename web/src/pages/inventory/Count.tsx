@@ -275,11 +275,11 @@ function CountLines({ count, manage, onApprove, onKeep, busy }: {
                 <td className="nowrap ct-act">
                   {same ? <span className="pill good">✓ Matches</span>
                     : l.decision === "approved" || (count.status === "approved" && !l.decision) ? <span className="pill good">Approved</span>
-                    : l.decision === "kept" ? <span className="pill">Kept {l.expected == null ? "" : `${qty(l.expected)} ${showUnit(l.unit)}`}</span>
+                    : l.decision === "kept" ? <span className="pill">Ignored</span>
                     : count.status === "rejected" ? <span className="pill">Recount</span>
                     : onApprove && onKeep ? (
                       <span className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
-                        <button className="btn small" disabled={busy} onClick={() => onKeep(l)} title="Leave stock at what Pass has">Keep</button>
+                        <button className="btn small" disabled={busy} onClick={() => onKeep(l)} title="Leave stock at what Pass has">Ignore</button>
                         <button className="btn small primary" disabled={busy} onClick={() => onApprove(l)}>Approve</button>
                       </span>
                     ) : <span className="pill warn">Waiting</span>}
@@ -362,7 +362,7 @@ function CountDialog({ base, count: first, manage, owner, onClose, onApplied }: 
         Counted on {new Date(count.counted_at).toLocaleString()}.
         {manage && <> Difference: <strong>{money(count.variance_cents)}</strong>.</>}
         {count.status === "submitted"
-          ? owner ? ` ${waiting} item${waiting === 1 ? "" : "s"} to decide: Approve sets stock to what was counted; Keep leaves what Pass has.` : " Waiting for the owner to approve it."
+          ? owner ? ` ${waiting} item${waiting === 1 ? "" : "s"} to decide: Approve sets stock to what was counted; Ignore leaves what Pass has.` : " Waiting for the owner to approve it."
           : count.status === "rejected" ? " A recount was asked for: stock didn't change." : count.approved_by ? ` Done by ${count.approved_by}.` : ""}
       </p>
       {recount ? (

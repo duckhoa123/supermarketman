@@ -589,4 +589,4 @@ async def test_count_ticks_and_approves_item_by_item(client, session, demo_locat
     session.expire_all()
     assert (await session.get(Item, ids["Tick limes"])).stock_qty == 30  # kept
     told = await session.scalar(select(Alert).where(Alert.dedupe_key == f"approved:{c['id']}"))
-    assert told.body == "1 change approved; 1 kept at the system amount."
+    assert told.body == "1 change approved; 1 ignored (stock unchanged)."

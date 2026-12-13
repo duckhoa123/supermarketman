@@ -555,7 +555,7 @@ async def _tell_counter(session: AsyncSession, location: Location, count: StockC
         kept = len(lines) - took
         title = f"{who} approved your count"
         body = ("Stock is updated with what you counted." if not kept
-                else f"{took} change{'s' if took != 1 else ''} approved; {kept} kept at the system amount.")
+                else f"{took} change{'s' if took != 1 else ''} approved; {kept} ignored (stock unchanged).")
     else:
         title = f"{who} asked you to count again"
         body = note or "Your count wasn't approved, so stock didn't change. Start a new count."
