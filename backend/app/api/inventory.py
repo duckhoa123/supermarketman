@@ -499,7 +499,7 @@ async def _tell_owner_count(session: AsyncSession, location: Location, count: St
             f"({fmt_money(count.variance_cents, location.currency)}).")
     if big:
         body += f" Big differences: {gaps}."
-    body += " Approve each one to update stock, or ask for a recount." if changed else " Nothing to change."
+    body += " Approve or ignore each one that doesn't match." if changed else " Nothing to change."
     await create_alert(session, location, kind="count_big_gap" if big else "count_submitted", title=title, body=body,
                        data={"count_id": count.id, "link": f"/inventory?tab=count&count={count.id}", "day": day},
                        dedupe_key=f"count:{count.id}", channels=["push"], roles=("owner",))

@@ -315,11 +315,8 @@ function CountDialog({ base, count: first, manage, owner, onClose, onApplied }: 
   const [count, setCount] = useState(first);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [recount, setRecount] = useState(false);
-  const [note, setNote] = useState("");
   const [confirm, setConfirm] = useState<CountLine | null>(null);
   const pending = count.status === "submitted" && owner;
-  const decided = count.lines.some((l) => l.decision);
   const waiting = count.lines.filter((l) => waitingLine(l, count.status)).length;
 
   async function decideLine(l: CountLine, approve: boolean) {
@@ -334,30 +331,8 @@ function CountDialog({ base, count: first, manage, owner, onClose, onApplied }: 
     }
     setBusy(false);
   }
-  async function askRecount() {
-    setBusy(true);
-    try {
-      await api(`${base}/stock-counts/${count.id}/reject`, { method: "POST", body: { note } });
-      onApplied();
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save that.");
-      setBusy(false);
-    }
-  }
   return (
-    <Dialog title={`${count.counted_by ?? "Someone"}'s count`} onClose={onClose} width="min(820px, 100%)"
-      footer={pending && !decided ? (
-        <div className="row" style={{ width: "100%" }}>
-          {recount ? (
-            <>
-              <button className="btn" onClick={() => setRecount(false)} disabled={busy}>Back</button>
-              <span style={{ flex: 1 }} />
-              <button className="btn primary" disabled={busy} onClick={() => void askRecount()}>Ask to count again</button>
-            </>
-          ) : <button className="btn" onClick={() => setRecount(true)} disabled={busy}>Ask to count again</button>}
-        </div>
-      ) : undefined}>
+    <Dialog title={`${count.counted_by ?? "Someone"}'s count`} onClose={onClose} width="min(820px, 100%)">
       <p className="small muted" style={{ margin: 0 }}>
         Counted on {new Date(count.counted_at).toLocaleString()}.
         {manage && <> Difference: <strong>{money(count.variance_cents)}</strong>.</>}
@@ -365,10 +340,7 @@ function CountDialog({ base, count: first, manage, owner, onClose, onApplied }: 
           ? owner ? ` ${waiting} item${waiting === 1 ? "" : "s"} to decide: Approve sets stock to what was counted; Ignore leaves what Pass has.` : " Waiting for the owner to approve it."
           : count.status === "rejected" ? " A recount was asked for: stock didn't change." : count.approved_by ? ` Done by ${count.approved_by}.` : ""}
       </p>
-      {recount ? (
-        <label className="ed-field"><span>Note for {count.counted_by ?? "them"} (optional)</span>
-          <textarea className="input" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Check the top shelf in the walk-in" /></label>
-      ) : <CountLines count={count} manage={manage} busy={busy} onApprove={pending ? setConfirm : undefined} onKeep={pending ? (l) => void decideLine(l, false) : undefined} />}
+      <CountLines count={count} manage={manage} busy={busy} onApprove={pending ? setConfirm : undefined} onKeep={pending ? (l) => void decideLine(l, false) : undefined} />
       {error && <p className="small error">{error}</p>}
       {confirm && (
         <Dialog title={`Override ${confirm.name}?`} onClose={() => setConfirm(null)} narrow
