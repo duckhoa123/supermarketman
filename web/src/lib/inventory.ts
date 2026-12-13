@@ -42,10 +42,11 @@ export type AuditEntry = { id: string; item_id: string | null; item: string; fie
   new: string | null; user: string | null; at: string };
 
 export type CountLine = { item_id: string; name: string; unit: string | null; expected: number | null; counted: number;
-  delta: number; value_cents?: number; big?: boolean };
+  delta: number; value_cents?: number; big?: boolean; matched?: boolean; decision?: "approved" | "kept" | null };
 export type Count = { id: string; area: string; storage_area_id: string | null; status: "submitted" | "approved" | "rejected";
   counted_at: string; counted_by: string | null; started_at: string | null; approved_by: string | null;
   approved_at: string | null; items: number; changed: number; big: number; variance_cents: number | null;
+  matched?: number; waiting?: number;
   lines: CountLine[] };
 
 export type MenuCost = {

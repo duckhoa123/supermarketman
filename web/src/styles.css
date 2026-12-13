@@ -1323,3 +1323,12 @@ button.mi-stat:hover { border-color: var(--basil); }
 .pl-check li.is-done .pl-check-name strong, .pl-check li.is-done .pl-check-qty strong { text-decoration: line-through; color: var(--muted); }
 @media (max-width: 640px) { .pl-list-row { grid-template-columns: minmax(0, 1fr) auto; } .pl-list-row .pl-progress { display: none; } }
 .sub-seg { align-self: flex-start; }
+
+/* Count: tick what matches, type only what doesn't */
+.ct-tick { display: flex; align-items: center; cursor: pointer; }
+.ct-tick input { width: 22px; height: 22px; accent-color: var(--basil); cursor: pointer; }
+.ct-tick input:disabled { cursor: not-allowed; opacity: 0.35; }
+.ct-list li.is-matched { background: var(--basil-tint); }
+.ct-ok { display: inline-flex; align-items: center; justify-content: flex-end; width: 142px; font-weight: 600; color: var(--basil-strong); }
+.ct-report td { vertical-align: middle; }
+.ct-act { text-align: right; }

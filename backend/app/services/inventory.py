@@ -635,9 +635,10 @@ async def line_difference(session: AsyncSession, count: StockCount, ln: dict) ->
 async def submit_count(session: AsyncSession, location: Location, *, client_id: str, area_id: str | None,
                        lines: list[dict], user_id: str | None, counted_at: datetime | None = None,
                        started_at: datetime | None = None, approve: bool = False) -> StockCount:
-    """A count from the phone: counted vs the system amount frozen when it started, and the $ difference.
-    It changes stock as soon as it is applied (the API applies every count when it is submitted).
-    Sent twice (an offline phone reconnecting), it's kept once."""
+    """A count from the phone: counted vs the system amount frozen when it started, and the $ difference. A line
+    ticked as matching (`matched`) confirms the system amount: nothing to change or approve. The others are approved
+    (or kept as they were) item by item; stock changes only for approved ones. Sent twice (an offline phone
+    reconnecting), it's kept once."""
     existing = await session.scalar(select(StockCount).where(StockCount.location_id == location.id,
                                                              StockCount.client_id == client_id))
     if existing is not None:
@@ -661,8 +662,13 @@ async def submit_count(session: AsyncSession, location: Location, *, client_id: 
         expected = ln.get("expected")
         expected = float(expected) if expected is not None else item.stock_qty
         at = _when(ln.get("counted_at"))
+        matched = bool(ln.get("matched")) and expected is not None
         line = {"item_id": item.id, "name": item.name, "unit": item.unit, "expected": expected,
-                "counted": float(ln["qty"]), "item_counted_at": at.isoformat() if at else None}
+                "counted": expected if matched else float(ln["qty"]), "item_counted_at": at.isoformat() if at else None,
+                "matched": matched, "decision": None}
+        if matched:  # the system amount was right: no difference to post
+            out.append({**line, "before": expected, "delta": 0.0, "value_cents": 0, "big": False})
+            continue
         before, delta = await line_difference(session, count, line)
         cost = item.avg_cost if item.avg_cost is not None else item.cost_cents
         value = round(delta * cost) if cost is not None else 0
@@ -703,36 +709,54 @@ async def count_day(session: AsyncSession, location: Location, day: date) -> lis
         StockCount.counted_at < t0 + timedelta(days=1)).order_by(StockCount.counted_at)))
 
 
+def needs_decision(ln: dict) -> bool:
+    """A line the owner still has to approve or keep: it doesn't match the system, and nobody's decided yet."""
+    if ln.get("matched") or ln.get("decision"):
+        return False
+    return ln.get("expected") is None or abs(ln.get("delta") or 0) > 1e-9
+
+
 async def approve_count(session: AsyncSession, count: StockCount, user_id: str | None) -> StockCount:
-    """Post the count's differences to the ledger. Each item moves by counted − what Pass had when that item was
-    counted, so a sale or waste before it was counted isn't taken off twice, and one after still counts."""
+    """Approve every item still waiting."""
+    return await decide_count(session, count, user_id, None, approve=True)
+
+
+async def decide_count(session: AsyncSession, count: StockCount, user_id: str | None, item_ids: set[str] | None,
+                       approve: bool) -> StockCount:
+    """Approve (post to stock) or keep (stock unchanged) the waiting items in `item_ids` (all of them: None). Each
+    approved item moves by counted − what Pass had when that item was counted, so a sale or waste before it was
+    counted isn't taken off twice, and one after still counts. Once nothing is waiting, the count is approved."""
     if count.status != "submitted":
         raise InventoryError(f"This count is already {count.status}")
     ids = [ln["item_id"] for ln in count.lines or []]
     items = {i.id: i for i in await session.scalars(select(Item).where(Item.id.in_(ids)))} if ids else {}
-    lines, variance = [], 0
+    now = utcnow()
+    lines = []
     for ln in count.lines or []:
-        item = items.get(ln["item_id"])
-        value = 0
-        # Worked out again now: sales synced since the count was sent may fall before an item was counted.
-        before, delta = await line_difference(session, count, ln)
-        if item is not None:
-            if ln.get("expected") is None:
-                # No amount before: what was counted, plus whatever moved after it was counted.
-                at = _when(ln.get("item_counted_at")) or count.counted_at
-                after = await moved_between(session, item.id, at, utcnow())
-                mv = await set_qty(session, item, float(ln["counted"]) + after, "count", source=f"count:{count.id}",
-                                   user_id=user_id, note=f"Counted in {count.area_name}")
-            elif abs(delta) > 1e-9:
-                mv = await record(session, item, "count", delta, source=f"count:{count.id}", user_id=user_id,
-                                  note=f"Counted in {count.area_name}")
-            else:
-                mv = None
-            value = mv.value_cents if mv is not None else 0
-        variance += value
-        lines.append({**ln, "before": round(before, 6), "delta": round(delta, 6), "value_cents": value})
-    count.lines, count.variance_cents = lines, variance
-    count.status, count.approved_by, count.approved_at = "approved", user_id, utcnow()
+        ln = dict(ln)
+        if needs_decision(ln) and (item_ids is None or ln["item_id"] in item_ids):
+            item = items.get(ln["item_id"])
+            if approve and item is not None:
+                # Worked out again now: sales synced since the count was sent may fall before it was counted.
+                before, delta = await line_difference(session, count, ln)
+                if ln.get("expected") is None:
+                    # No amount before: what was counted, plus whatever moved after it was counted.
+                    at = _when(ln.get("item_counted_at")) or count.counted_at
+                    after = await moved_between(session, item.id, at, now)
+                    mv = await set_qty(session, item, float(ln["counted"]) + after, "count", source=f"count:{count.id}",
+                                       user_id=user_id, note="Count approved")
+                elif abs(delta) > 1e-9:
+                    mv = await record(session, item, "count", delta, source=f"count:{count.id}", user_id=user_id,
+                                      note="Count approved")
+                else:
+                    mv = None
+                ln.update(before=round(before, 6), delta=round(delta, 6), value_cents=mv.value_cents if mv else 0)
+            ln.update(decision="approved" if approve else "kept", decided_by=user_id, decided_at=now.isoformat())
+        lines.append(ln)
+    count.lines = lines
+    count.variance_cents = sum(ln.get("value_cents") or 0 for ln in lines if ln.get("decision") != "kept")
+    if not any(needs_decision(ln) for ln in lines):
+        count.status, count.approved_by, count.approved_at = "approved", user_id, now
     await session.flush()
     return count
 

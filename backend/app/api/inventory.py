@@ -410,7 +410,8 @@ async def order_items(body: AreaItemsIn, location: Location = Depends(require_ma
 
 class CountLine(BaseModel):
     item_id: str
-    qty: float = Field(ge=0, le=10_000_000)
+    qty: float = Field(default=0, ge=0, le=10_000_000)
+    matched: bool = False  # ticked: what's on the shelf is what Pass has (qty isn't needed)
     expected: float | None = Field(default=None, ge=-10_000_000, le=10_000_000)  # system amount when it started
     counted_at: datetime | None = None  # when this item was counted (its number typed)
 
@@ -435,6 +436,8 @@ def count_out(c: StockCount, names: dict[str, str], manager: bool) -> dict:
             "approved_by": names.get(c.approved_by or ""),
             "approved_at": c.approved_at.isoformat() if c.approved_at else None,
             "items": len(lines), "changed": sum(1 for ln in lines if abs(ln.get("delta") or 0) > 1e-9),
+            "matched": sum(1 for ln in lines if ln.get("matched")),
+            "waiting": sum(1 for ln in lines if inv.needs_decision(ln)) if c.status == "submitted" else 0,
             "big": sum(1 for ln in lines if ln.get("big")),
             "variance_cents": c.variance_cents if manager else None, "lines": lines}
 
@@ -480,13 +483,17 @@ async def _tell_managers_count(session: AsyncSession, location: Location, count:
     gaps = "; ".join(gap(ln) for ln in big[:5]) + (f"; and {len(big) - 5} more" if len(big) > 5 else "")
     day = count.counted_at.astimezone(ZoneInfo(location.timezone)).date().isoformat()
     if by_staff:
-        title = (f"{who} sent a count for approval"
-                 + (f": {len(big)} big difference{'s' if len(big) != 1 else ''}" if big else ""))
-        body = (f"{len(lines)} item{'s' if len(lines) != 1 else ''} counted, {changed} different from Pass "
+        if big:
+            gist = f"{len(big)} big difference{'s' if len(big) != 1 else ''}"
+        else:
+            gist = f"{changed} item{'s' if changed != 1 else ''} don't match" if changed else "everything matches"
+        title = f"{who} sent a count for approval: {gist}"
+        matched = len(lines) - changed
+        body = (f"{len(lines)} item{'s' if len(lines) != 1 else ''} counted: {matched} match, {changed} don't "
                 f"({fmt_money(count.variance_cents, location.currency)}).")
         if big:
             body += f" Big differences: {gaps}."
-        body += " Approve it to update stock, or ask for a recount."
+        body += " Approve each one to update stock, or ask for a recount." if changed else " Nothing to change."
     else:
         title = f"Big difference{'s' if len(big) != 1 else ''} in a count"
         body = f"{who}'s count: {gaps}. Stock is updated; worth checking for waste, theft or a recipe that's off."
@@ -539,7 +546,12 @@ async def _tell_counter(session: AsyncSession, location: Location, count: StockC
         return
     who = (await _names(session, {by})).get(by) or "The owner"
     if approved:
-        title, body = f"{who} approved your count", "Stock is updated with what you counted."
+        lines = [ln for ln in count.lines or [] if not ln.get("matched") and ln.get("decision")]
+        took = sum(1 for ln in lines if ln["decision"] == "approved")
+        kept = len(lines) - took
+        title = f"{who} approved your count"
+        body = ("Stock is updated with what you counted." if not kept
+                else f"{took} change{'s' if took != 1 else ''} approved; {kept} kept at the system amount.")
     else:
         title = f"{who} asked you to count again"
         body = note or "Your count wasn't approved, so stock didn't change. Start a new count."
@@ -553,6 +565,34 @@ class RecountIn(BaseModel):
     note: str | None = Field(default=None, max_length=300)
 
 
+class LineDecision(BaseModel):
+    approve: bool  # True: set stock to what was counted; False: keep the system amount
+
+
+@router.post("/stock-counts/{count_id}/lines/{item_id}")
+async def decide_count_line(count_id: str, item_id: str, body: LineDecision,
+                            location: Location = Depends(require_manager), user: AuthUser = Depends(current_user),
+                            session: AsyncSession = Depends(get_session)):
+    """Approve one item of a count (its stock becomes what was counted) or keep the system amount. When the last
+    waiting item is decided, the count is done and whoever counted is told."""
+    count = await _count(session, location, count_id)
+    line = next((ln for ln in count.lines or [] if ln["item_id"] == item_id), None)
+    if line is None:
+        raise HTTPException(404, "That item isn't in this count")
+    if not inv.needs_decision(line):
+        raise HTTPException(409, "That item doesn't need approving")
+    try:
+        await inv.decide_count(session, count, user.id, {item_id}, approve=body.approve)
+    except inv.InventoryError as exc:
+        raise _422(exc) from exc
+    if count.status == "approved":
+        await _tell_counter(session, location, count, user.id, approved=True)
+    if body.approve:
+        await restock.queue_check(session, location)
+    await session.commit()
+    return count_out(count, await _names(session, {count.counted_by, user.id}), True)
+
+
 @router.post("/stock-counts/{count_id}/reject")
 async def reject_count(count_id: str, body: RecountIn | None = None, location: Location = Depends(require_manager),
                        user: AuthUser = Depends(current_user), session: AsyncSession = Depends(get_session)):
@@ -560,6 +600,8 @@ async def reject_count(count_id: str, body: RecountIn | None = None, location: L
     count = await _count(session, location, count_id)
     if count.status != "submitted":
         raise HTTPException(409, f"This count is already {count.status}")
+    if any(ln.get("decision") for ln in count.lines or []):
+        raise HTTPException(409, "Some items are already decided: approve or keep the rest one by one")
     count.status = "rejected"
     await _tell_counter(session, location, count, user.id, approved=False,
                         note=(body.note or "").strip() if body else "")

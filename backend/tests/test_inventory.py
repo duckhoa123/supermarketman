@@ -438,7 +438,7 @@ async def test_count_report_and_alerts(client, session, demo_location_id):
     assert r.json()["status"] == "submitted"
     alert = await session.scalar(select(Alert).where(Alert.dedupe_key == f"count:{r.json()['id']}"))
     assert alert.kind == "count_big_gap" and alert.title == "cook sent a count for approval: 1 big difference"  # $24
-    assert "2 items counted, 1 different from Pass" in alert.body and "Count salmon -2 lb" in alert.body
+    assert "2 items counted: 1 match, 1 don't" in alert.body and "Count salmon -2 lb" in alert.body
     assert alert.data["link"] == f"/inventory?tab=count&count={r.json()['id']}"
 
     report = (await client.get(f"{base}/stock-counts/report", headers=OWNER)).json()
@@ -530,3 +530,47 @@ async def test_recipe_step_guide_media(client, demo_location_id):
     assert r.status_code == 200 and r.json()["step"] is None and r.json()["caption"] == "Whisk"
     assert (await client.delete(f"{base}/recipe-media/{photo['id']}", headers=OWNER)).status_code == 200
     assert (await client.get(photo["url"])).status_code == 404
+
+
+async def test_count_ticks_and_approves_item_by_item(client, session, demo_location_id):
+    """Staff tick what matches the system and type only what doesn't; the owner approves (stock set to the count) or
+    keeps each mismatch on its own, and the count is done once nothing is waiting."""
+    from app.models import Alert
+
+    base = f"/locations/{demo_location_id}"
+    await _add_staff(session, demo_location_id)
+    ids = {}
+    for name, q in (("Tick rice", 10), ("Tick oil", 4), ("Tick limes", 30)):
+        ids[name] = (await client.post(f"{base}/inventory/items", headers=OWNER, json={
+            "name": name, "unit": "kg", "unit_cost": 200, "qty": q})).json()["id"]
+    r = await client.post(f"{base}/stock-counts", headers=STAFF, json={"client_id": "tick-1", "lines": [
+        {"item_id": ids["Tick rice"], "matched": True, "expected": 10},
+        {"item_id": ids["Tick oil"], "qty": 1, "expected": 4},
+        {"item_id": ids["Tick limes"], "qty": 26, "expected": 30}]})
+    c = r.json()
+    assert c["status"] == "submitted" and c["matched"] == 1 and c["waiting"] == 2
+    rice = next(ln for ln in c["lines"] if ln["item_id"] == ids["Tick rice"])
+    assert rice["matched"] and rice["counted"] == 10 and rice["delta"] == 0
+    alert = await session.scalar(select(Alert).where(Alert.dedupe_key == f"count:{c['id']}"))
+    assert "3 items counted: 1 match, 2 don't" in alert.body
+
+    assert (await client.post(f"{base}/stock-counts/{c['id']}/lines/{ids['Tick oil']}", headers=STAFF,
+                              json={"approve": True})).status_code == 403
+    assert (await client.post(f"{base}/stock-counts/{c['id']}/lines/{ids['Tick rice']}", headers=OWNER,
+                              json={"approve": True})).status_code == 409  # matched: nothing to approve
+    r = await client.post(f"{base}/stock-counts/{c['id']}/lines/{ids['Tick oil']}", headers=OWNER,
+                          json={"approve": True})
+    assert r.json()["status"] == "submitted" and r.json()["waiting"] == 1
+    session.expire_all()
+    assert (await session.get(Item, ids["Tick oil"])).stock_qty == 1
+    assert (await session.get(Item, ids["Tick limes"])).stock_qty == 30  # not decided yet
+    # A whole-count recount isn't possible once an item is decided.
+    assert (await client.post(f"{base}/stock-counts/{c['id']}/reject", headers=OWNER)).status_code == 409
+    r = await client.post(f"{base}/stock-counts/{c['id']}/lines/{ids['Tick limes']}", headers=OWNER,
+                          json={"approve": False})
+    done = r.json()
+    assert done["status"] == "approved" and done["waiting"] == 0 and done["variance_cents"] == -600  # oil only
+    session.expire_all()
+    assert (await session.get(Item, ids["Tick limes"])).stock_qty == 30  # kept
+    told = await session.scalar(select(Alert).where(Alert.dedupe_key == f"approved:{c['id']}"))
+    assert told.body == "1 change approved; 1 kept at the system amount."
