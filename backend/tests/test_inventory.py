@@ -266,7 +266,8 @@ async def test_staff_count_waits_for_the_owners_approval(client, session, demo_l
     assert (await session.get(Item, item["id"])).stock_qty == 10  # not until it's approved
     alert = await session.scalar(select(Alert).where(Alert.dedupe_key == f"count:{c['id']}"))
     assert alert.kind == "count_big_gap" and alert.title == "cook sent a count for approval: 1 big difference"
-    assert "Butter -6 kg (counted 4, -$54.00)" in alert.body and alert.body.endswith("Approve or ignore each one that doesn't match.")
+    assert "Butter -6 kg (counted 4, -$54.00)" in alert.body
+    assert alert.body.endswith("Approve or ignore each one that doesn't match.")
     assert alert.user_id is None and alert.data["roles"] == ["owner"]  # for the owner only
     assert alert.id in [a["id"] for a in (await client.get(f"{base}/alerts", headers=OWNER)).json()["alerts"]]
     assert alert.id not in [a["id"] for a in (await client.get(f"{base}/alerts", headers=STAFF)).json()["alerts"]]
