@@ -23,7 +23,8 @@ export default function CountPanel() {
   const { location } = useApp();
   const base = `/locations/${location.id}`;
   const onHand = useApi<OnHand>(`${base}/inventory/on-hand`);
-  const history = useApi<{ counts: Count[] }>(`${base}/stock-counts?limit=20`);
+  const history = useApi<{ counts: Count[]; can_approve: boolean }>(`${base}/stock-counts?limit=20`);
+  const owner = !!history.data?.can_approve;  // only the owner approves counts, their own included
   const key = draftKey(location.id, "count");
   const [draft, setDraftState] = useState<Draft | null>(() => loadDraft<Draft>(key));
   const [result, setResult] = useState<Count | "queued" | null>(null);
@@ -54,9 +55,15 @@ export default function CountPanel() {
 
   if (draft) {
     return (
-      <CountSheet base={base} draft={draft} items={countable.filter((i) => i.id in draft.expected)} manage={data.can_manage} onChange={setDraft}
+      <CountSheet base={base} draft={draft} items={countable.filter((i) => i.id in draft.expected)} owner={owner} onChange={setDraft}
         onCancel={() => { if (window.confirm("Throw this count away? Nothing you've entered is kept.")) setDraft(null); }}
-        onDone={(r) => { setDraft(null); setResult(r); void history.reload(); void onHand.reload(); }} />
+        onDone={(r) => {
+          setDraft(null);
+          void history.reload();
+          void onHand.reload();
+          // The owner's own count opens straight into review; anyone else sees it went to the owner.
+          if (owner && r !== "queued" && r.status === "submitted") { setResult(null); setParams({ tab: "count", count: r.id }); } else setResult(r);
+        }} />
     );
   }
 
@@ -71,7 +78,7 @@ export default function CountPanel() {
         <div>
           <h2 style={{ margin: 0 }}>Count your stock</h2>
           <p className="small muted" style={{ margin: "4px 0 0" }}>
-            {data.can_manage ? "Tick what matches Pass and type the real amount for what doesn't. Your own count updates stock straight away."
+            {owner ? "Tick what matches Pass and type the real amount for what doesn't, then approve each item that doesn't match."
               : "Tick what matches Pass and type the real amount for what doesn't, then send it to the owner to approve."}
           </p>
         </div>
@@ -79,7 +86,7 @@ export default function CountPanel() {
       </div>
       {!countable.length && <p className="small muted">Nothing to count yet: add items on the Inventory items tab.</p>}
 
-      {data.can_manage && waiting.length > 0 && (
+      {owner && waiting.length > 0 && (
         <div className="panel">
           <h2>Waiting for your approval</h2>
           <ul className="pl-lists">
@@ -125,15 +132,15 @@ export default function CountPanel() {
         )}
       </div>
       {reviewing && (
-        <CountDialog base={base} count={reviewing} manage={data.can_manage} onClose={() => setParams({ tab: "count" })}
+        <CountDialog base={base} count={reviewing} manage={data.can_manage} owner={owner} onClose={() => setParams({ tab: "count" })}
           onApplied={() => { void history.reload(); void onHand.reload(); }} />
       )}
     </div>
   );
 }
 
-function CountSheet({ base, draft, items, manage, onChange, onCancel, onDone }: {
-  base: string; draft: Draft; items: StockItem[]; manage: boolean; onChange: (d: Draft) => void; onCancel: () => void;
+function CountSheet({ base, draft, items, owner, onChange, onCancel, onDone }: {
+  base: string; draft: Draft; items: StockItem[]; owner: boolean; onChange: (d: Draft) => void; onCancel: () => void;
   onDone: (r: Count | "queued") => void;
 }) {
   const [search, setSearch] = useState("");
@@ -232,7 +239,7 @@ function CountSheet({ base, draft, items, manage, onChange, onCancel, onDone }: 
       </div>
       {/* The main button sits on the left: the assistant is in the bottom-right corner. */}
       <div className="inv-sheet-foot" style={{ justifyContent: "flex-start" }}>
-        <button className="btn primary" disabled={busy || !checked} onClick={() => void submit()}>{busy ? "Sending…" : manage ? "Submit" : "Send for approval"}</button>
+        <button className="btn primary" disabled={busy || !checked} onClick={() => void submit()}>{busy ? "Sending…" : owner ? "Review and approve" : "Send for approval"}</button>
         <span className="small"><strong>{checked}</strong> of {items.length} checked</span>
       </div>
     </div>
@@ -290,7 +297,7 @@ function CountResult({ count, manage }: { count: Count; manage: boolean }) {
   return (
     <div className="panel stack" style={{ gap: 8 }}>
       <div className="spread">
-        <h2 style={{ margin: 0 }}>{count.status === "submitted" ? "Sent to the owner for approval" : "Count submitted: stock updated"}</h2>
+        <h2 style={{ margin: 0 }}>{count.status === "submitted" ? "Sent to the owner for approval" : "Everything matches: nothing to change"}</h2>
         {manage && <strong className={count.variance_cents && count.variance_cents < 0 ? "error" : ""}>{money(count.variance_cents)}</strong>}
       </div>
       <p className="small muted" style={{ margin: 0 }}>
@@ -302,8 +309,8 @@ function CountResult({ count, manage }: { count: Count; manage: boolean }) {
   );
 }
 
-function CountDialog({ base, count: first, manage, onClose, onApplied }: {
-  base: string; count: Count; manage: boolean; onClose: () => void; onApplied: () => void;
+function CountDialog({ base, count: first, manage, owner, onClose, onApplied }: {
+  base: string; count: Count; manage: boolean; owner: boolean; onClose: () => void; onApplied: () => void;
 }) {
   const [count, setCount] = useState(first);
   const [busy, setBusy] = useState(false);
@@ -311,7 +318,7 @@ function CountDialog({ base, count: first, manage, onClose, onApplied }: {
   const [recount, setRecount] = useState(false);
   const [note, setNote] = useState("");
   const [confirm, setConfirm] = useState<CountLine | null>(null);
-  const pending = count.status === "submitted" && manage;
+  const pending = count.status === "submitted" && owner;
   const decided = count.lines.some((l) => l.decision);
   const waiting = count.lines.filter((l) => waitingLine(l, count.status)).length;
 
@@ -355,7 +362,7 @@ function CountDialog({ base, count: first, manage, onClose, onApplied }: {
         Counted on {new Date(count.counted_at).toLocaleString()}.
         {manage && <> Difference: <strong>{money(count.variance_cents)}</strong>.</>}
         {count.status === "submitted"
-          ? manage ? ` ${waiting} item${waiting === 1 ? "" : "s"} to decide: Approve sets stock to what was counted; Keep leaves what Pass has.` : " Waiting for the owner to approve it."
+          ? owner ? ` ${waiting} item${waiting === 1 ? "" : "s"} to decide: Approve sets stock to what was counted; Keep leaves what Pass has.` : " Waiting for the owner to approve it."
           : count.status === "rejected" ? " A recount was asked for: stock didn't change." : count.approved_by ? ` Done by ${count.approved_by}.` : ""}
       </p>
       {recount ? (

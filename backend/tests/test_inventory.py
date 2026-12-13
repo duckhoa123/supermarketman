@@ -148,8 +148,11 @@ async def test_recipe_sales_count_waste_and_cogs(client, session, demo_location_
     assert r.status_code == 200, r.text
     c = r.json()
     assert c["area"] == "Walk-in cooler" and c["lines"][0]["expected"] == 18.25 and c["variance_cents"] == -300
-    assert c["status"] == "approved" and c["approved_by"] == "Demo Owner"
+    assert c["status"] == "submitted"  # the owner's own count waits for review too
     assert (await client.post(f"{base}/stock-counts", headers=OWNER, json=count)).json()["id"] == c["id"]
+    c = (await client.post(f"{base}/stock-counts/{c['id']}/lines/{salmon_id}", headers=OWNER,
+                           json={"approve": True})).json()
+    assert c["status"] == "approved" and c["approved_by"] == "Demo Owner"
     assert len((await client.get(f"{base}/stock-counts", headers=OWNER)).json()["counts"]) == 1
 
     # A manual correction, then the ledger shows everything with who did it.
@@ -264,7 +267,7 @@ async def test_staff_count_waits_for_the_owners_approval(client, session, demo_l
     alert = await session.scalar(select(Alert).where(Alert.dedupe_key == f"count:{c['id']}"))
     assert alert.kind == "count_big_gap" and alert.title == "cook sent a count for approval: 1 big difference"
     assert "Butter -6 kg (counted 4, -$54.00)" in alert.body and alert.body.endswith("ask for a recount.")
-    assert alert.user_id is None and alert.data["managers_only"]  # for the owner and managers, not staff
+    assert alert.user_id is None and alert.data["roles"] == ["owner"]  # for the owner only
     assert alert.id in [a["id"] for a in (await client.get(f"{base}/alerts", headers=OWNER)).json()["alerts"]]
     assert alert.id not in [a["id"] for a in (await client.get(f"{base}/alerts", headers=STAFF)).json()["alerts"]]
     assert (await client.post(f"{base}/stock-counts/{c['id']}/approve", headers=STAFF)).status_code == 403
@@ -288,16 +291,19 @@ async def test_staff_count_waits_for_the_owners_approval(client, session, demo_l
     assert told.user_id == c["counted_by_id"] and told.title.endswith("asked you to count again")
     assert told.body == "Check the top shelf"
 
-    # The owner's own count with no big difference tells nobody; one with a big difference does.
+    # The owner's own count waits for review too (no alert to themselves); one where everything matches is done.
     r = await client.post(f"{base}/stock-counts", headers=OWNER, json={
         "client_id": "count-owner-1", "lines": [{"item_id": item["id"], "qty": 4, "expected": 4}]})
-    assert await session.scalar(select(Alert).where(Alert.dedupe_key == f"count:{r.json()['id']}")) is None
+    assert r.json()["status"] == "approved"  # nothing to approve
     r = await client.post(f"{base}/stock-counts", headers=OWNER, json={
         "client_id": "count-owner-2", "lines": [{"item_id": item["id"], "qty": 0, "expected": 4}]})
-    alert = await session.scalar(select(Alert).where(Alert.dedupe_key == f"count:{r.json()['id']}"))
-    assert alert.kind == "count_big_gap" and alert.title == "Big difference in a count"
+    assert r.json()["status"] == "submitted"
+    assert await session.scalar(select(Alert).where(Alert.dedupe_key == f"count:{r.json()['id']}")) is None
+    session.expire_all()
+    assert (await session.get(Item, item["id"])).stock_qty == 4
     counts = (await client.get(f"{base}/stock-counts", headers=OWNER)).json()
-    assert {x["status"] for x in counts["counts"]} == {"approved", "rejected"}
+    assert {x["status"] for x in counts["counts"]} == {"approved", "rejected", "submitted"} and counts["can_approve"]
+    assert not (await client.get(f"{base}/stock-counts", headers=STAFF)).json()["can_approve"]
 
 
 async def test_prd_grilled_salmon_with_a_sub_recipe(client, session, demo_location_id):
@@ -464,9 +470,10 @@ async def test_count_report_and_alerts(client, session, demo_location_id):
     item.stock_qty = 8
     await session.commit()
     r = await client.post(f"{base}/stock-counts", headers=OWNER, json={
-        "client_id": "count-report-3", "started_at": t0.isoformat(), "approve": True,
+        "client_id": "count-report-3", "started_at": t0.isoformat(),
         "lines": [{"item_id": rice, "qty": 9, "expected": 10, "counted_at": counted_rice}]})
     assert r.json()["lines"][0]["before"] == 0 and r.json()["lines"][0]["delta"] == -1
+    assert (await client.post(f"{base}/stock-counts/{r.json()['id']}/approve", headers=OWNER)).status_code == 200
     session.expire_all()
     assert (await session.get(Item, rice)).stock_qty == 7  # 9 counted, then the 2 kg thrown out after
 
@@ -558,6 +565,15 @@ async def test_count_ticks_and_approves_item_by_item(client, session, demo_locat
                               json={"approve": True})).status_code == 403
     assert (await client.post(f"{base}/stock-counts/{c['id']}/lines/{ids['Tick rice']}", headers=OWNER,
                               json={"approve": True})).status_code == 409  # matched: nothing to approve
+    # Only the owner approves: not a manager either.
+    loc = await session.get(Location, demo_location_id)
+    session.add(User(id="dev-boss@example.com", email="boss@example.com"))
+    await session.flush()
+    session.add(OrgMember(org_id=loc.org_id, user_id="dev-boss@example.com", role="manager"))
+    await session.commit()
+    r = await client.post(f"{base}/stock-counts/{c['id']}/lines/{ids['Tick oil']}",
+                          headers={"Authorization": "Bearer dev:boss@example.com"}, json={"approve": True})
+    assert r.status_code == 403 and r.json()["detail"] == "Only the owner can approve counts"
     r = await client.post(f"{base}/stock-counts/{c['id']}/lines/{ids['Tick oil']}", headers=OWNER,
                           json={"approve": True})
     assert r.json()["status"] == "submitted" and r.json()["waiting"] == 1

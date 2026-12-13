@@ -676,9 +676,11 @@ async def submit_count(session: AsyncSession, location: Location, *, client_id: 
         out.append({**line, "before": round(before, 6), "delta": round(delta, 6), "value_cents": value,
                     "big": _gap(expected, delta, value)})
     count.lines, count.variance_cents = out, variance
+    if not any(needs_decision(ln) for ln in out):  # everything matched: nothing to approve
+        count.status, count.approved_at = "approved", now
     session.add(count)
     await session.flush()
-    if approve:
+    if approve and count.status == "submitted":
         await approve_count(session, count, user_id)
     return count
 

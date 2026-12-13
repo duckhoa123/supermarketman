@@ -299,13 +299,16 @@ async def get_alerts(unread_only: bool = False, limit: int = Query(50, le=200),
     stmt = select(Alert).where(_visible(location, user))
     if unread_only:
         stmt = stmt.where(Alert.read_at.is_(None))
-    staff = await user_role(session, user.id, location) not in ("owner", "manager")
-    alerts = list(await session.scalars(stmt.order_by(Alert.created_at.desc()).limit(limit * 2 if staff else limit)))
-    unread_rows = list(await session.scalars(select(Alert).where(_visible(location, user), Alert.read_at.is_(None))))
-    if staff:  # counts to approve and money are for owners and managers
-        alerts = [a for a in alerts if not (a.data or {}).get("managers_only")][:limit]
-        unread_rows = [a for a in unread_rows if not (a.data or {}).get("managers_only")]
-    unread = len(unread_rows)
+    role = await user_role(session, user.id, location)
+
+    def mine(a: Alert) -> bool:  # some alerts are only for some roles (counts to approve: the owner; money: managers)
+        d = a.data or {}
+        roles = d.get("roles") or (["owner", "manager"] if d.get("managers_only") else None)
+        return not roles or role in roles
+
+    alerts = [a for a in await session.scalars(stmt.order_by(Alert.created_at.desc()).limit(limit * 2)) if mine(a)][:limit]
+    unread = sum(1 for a in await session.scalars(select(Alert).where(_visible(location, user), Alert.read_at.is_(None)))
+                 if mine(a))
     return {
         "unread": unread or 0,
         "alerts": [
