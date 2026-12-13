@@ -183,40 +183,53 @@ function CountSheet({ base, draft, items, manage, onChange, onCancel, onDone }: 
       <div className="spread">
         <div>
           <h2 style={{ margin: 0 }}>Count</h2>
-          <p className="small muted" style={{ margin: "4px 0 0" }}>Tick each item where the shelf matches what Pass has. Type the real amount only where it doesn't (part units are fine: 3.5 lb). Saved on this phone as you go.</p>
+          <p className="small muted" style={{ margin: "4px 0 0" }}>Tick Match where the shelf matches the current quantity. Only where it doesn't, type the real amount (part units are fine: 3.5 lb). Saved on this phone as you go.</p>
         </div>
         <button className="btn small danger" onClick={onCancel}>Cancel count</button>
       </div>
       <input className="input fb-search" style={{ maxWidth: 420 }} placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
       {error && <p className="small error">{error}</p>}
-      <ol className="inv-sheet-list ct-list">
-        {shown.map((i) => {
-          const value = draft.counts[i.id] ?? "";
-          const exp = draft.expected[i.id];
-          const on = !!matched[i.id];
-          return (
-            <li key={i.id} className={on ? "is-matched" : value.trim() ? "is-typed" : ""}>
-              <label className="ct-tick" title={exp == null ? "No amount in Pass yet: type what you count" : "Matches what Pass has"}>
-                <input type="checkbox" checked={on} disabled={exp == null} aria-label={`${i.name} matches`} onChange={(e) => setMatched(i.id, e.target.checked)} />
-              </label>
-              <div className="inv-sheet-name">
-                <strong>{i.name}</strong>
-                <span className="small muted">{exp == null ? "No amount in Pass yet" : <>Pass has <strong>{qty(exp)} {showUnit(i.unit)}</strong></>}</span>
-              </div>
-              <label className="inv-sheet-qty">
-                {on ? <span className="ct-ok">✓ Matches</span> : (
-                  <>
-                    <input className={`input ${value.trim() ? "done" : ""}`} inputMode="decimal" aria-label={`${i.name}, real amount in ${showUnit(i.unit)}`}
-                      placeholder={exp == null ? "Qty" : "Real qty"} value={value} onChange={(e) => setCount(i.id, e.target.value.replace(",", "."))} />
-                    <span className="small muted">{showUnit(i.unit)}</span>
-                  </>
-                )}
-              </label>
-            </li>
-          );
-        })}
-        {shown.length === 0 && <li className="muted small">No items match “{search}”.</li>}
-      </ol>
+      <div className="ct-table-wrap">
+        <table className="ct-table">
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th className="num">Current<span className="ct-long"> quantity</span></th>
+              <th className="num">
+                <span className="tip tip-left" tabIndex={0} data-tip="Optional: only if the shelf doesn't match the current quantity. Type what's really there.">Mismatch<span className="ct-long">ed quantity</span> <span className="ct-q" aria-hidden>?</span></span>
+              </th>
+              <th className="ct-match-col">Match</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((i) => {
+              const value = draft.counts[i.id] ?? "";
+              const exp = draft.expected[i.id];
+              const on = !!matched[i.id];
+              return (
+                <tr key={i.id} className={on ? "is-matched" : value.trim() ? "is-typed" : ""}>
+                  <td><strong>{i.name}</strong></td>
+                  <td className="num nowrap">{exp == null ? <span className="muted small">none yet</span> : <>{qty(exp)} <span className="muted">{showUnit(i.unit)}</span></>}</td>
+                  <td className="num">
+                    <span className="ct-qty">
+                      <input className={`input ${value.trim() ? "done" : ""}`} inputMode="decimal" placeholder="?" value={value} disabled={on}
+                        aria-label={`${i.name}: real amount if it doesn't match, in ${showUnit(i.unit)}`}
+                        onChange={(e) => setCount(i.id, e.target.value.replace(",", "."))} />
+                      <span className="small muted">{showUnit(i.unit)}</span>
+                    </span>
+                  </td>
+                  <td className="ct-match-col">
+                    <input type="checkbox" className="ct-check" checked={on} disabled={exp == null}
+                      title={exp == null ? "No current quantity yet: type what you count" : "The shelf matches the current quantity"}
+                      aria-label={`${i.name} matches`} onChange={(e) => setMatched(i.id, e.target.checked)} />
+                  </td>
+                </tr>
+              );
+            })}
+            {shown.length === 0 && <tr><td colSpan={4} className="muted small">No items match “{search}”.</td></tr>}
+          </tbody>
+        </table>
+      </div>
       {/* The main button sits on the left: the assistant is in the bottom-right corner. */}
       <div className="inv-sheet-foot" style={{ justifyContent: "flex-start" }}>
         <button className="btn primary" disabled={busy || !checked} onClick={() => void submit()}>{busy ? "Sending…" : manage ? "Submit" : "Send for approval"}</button>

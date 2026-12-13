@@ -1332,3 +1332,29 @@ button.mi-stat:hover { border-color: var(--basil); }
 .ct-ok { display: inline-flex; align-items: center; justify-content: flex-end; width: 142px; font-weight: 600; color: var(--basil-strong); }
 .ct-report td { vertical-align: middle; }
 .ct-act { text-align: right; }
+.ct-table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); overflow-x: auto; }
+.ct-table { width: 100%; border-collapse: collapse; }
+.ct-table th { text-align: left; font-size: 0.82rem; font-weight: 600; color: var(--muted); padding: 10px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ct-table td { padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.ct-table tbody tr:last-child td { border-bottom: 0; }
+.ct-table .num { text-align: right; }
+.ct-table tr.is-matched td { background: var(--basil-tint); }
+.ct-qty { display: inline-flex; align-items: center; gap: 6px; }
+.ct-qty .input { width: 92px; text-align: right; font-size: 1.1rem; font-weight: 600; padding: 7px 10px; }
+.ct-qty .input::placeholder { color: var(--muted); font-weight: 400; }
+.ct-qty .input.done { border-color: var(--tomato); background: var(--tomato-tint); }
+.ct-qty .input:disabled { opacity: 0.4; }
+.ct-qty .small { width: 30px; text-align: left; }
+.ct-match-col { width: 72px; text-align: center !important; }
+.ct-check { width: 24px; height: 24px; accent-color: var(--basil); cursor: pointer; }
+.ct-check:disabled { cursor: not-allowed; opacity: 0.35; }
+.ct-q { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-left: 4px; border-radius: 50%; border: 1px solid currentColor; font-size: 0.7rem; }
+@media (max-width: 640px) {
+  .ct-table th, .ct-table td { padding: 8px 6px; }
+  .ct-long { display: none; }
+  .ct-qty { gap: 3px; }
+  .ct-qty .input { width: 56px; font-size: 1rem; padding: 6px; }
+  .ct-qty .small { width: auto; }
+  .ct-match-col { width: 48px; }
+  .ct-table td:first-child { min-width: 90px; }
+}
