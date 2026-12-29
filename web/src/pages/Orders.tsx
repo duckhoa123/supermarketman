@@ -1,8 +1,11 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useApp } from "../context";
 import { useApi } from "../hooks";
 import { NewOrderDialog } from "../components/PosDialogs";
+import ReceiptReview from "../components/ReceiptReview";
 import { PERIODS } from "../lib/format";
+import ScanReceipts from "./orders/ScanReceipts";
 
 type OrderRow = {
   id: string;
@@ -16,6 +19,10 @@ type OrderRow = {
 
 export default function Orders() {
   const { location } = useApp();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "scan" ? "scan" : "list";
+  const openScan = params.get("scan");
+  const [scanVersion, setScanVersion] = useState(0);
   const [period, setPeriod] = useState("today");
   const [status, setStatus] = useState("");
   const pos = useApi<{ pos: string | null }>(`/locations/${location.id}/pos-write`);
@@ -24,6 +31,32 @@ export default function Orders() {
   const { data, error, reload } = useApi<{ total_matching: number; orders: OrderRow[] }>(
     `/locations/${location.id}/orders?period=${period}&limit=50${status ? `&status=${status}` : ""}`
   );
+
+  const tabs = (
+    <div className="seg supplies-tabs" role="tablist" aria-label="Orders">
+      <button role="tab" aria-selected={tab === "list"} className={tab === "list" ? "on" : ""} onClick={() => setParams({})}>Orders</button>
+      <button role="tab" aria-selected={tab === "scan"} className={tab === "scan" ? "on" : ""} onClick={() => setParams({ tab: "scan" })}>Scan receipts</button>
+    </div>
+  );
+
+  if (tab === "scan") {
+    return (
+      <>
+        <div className="page-head">
+          <div>
+            <h1>Orders</h1>
+            <p>Scan customer receipts to record orders your POS can't send right now.</p>
+          </div>
+        </div>
+        {tabs}
+        <ScanReceipts key={scanVersion} locationId={location.id} onOpen={(id) => setParams({ tab: "scan", scan: id })} />
+        {openScan && (
+          <ReceiptReview key={openScan} scanId={openScan}
+            onClose={() => { setParams({ tab: "scan" }); setScanVersion((v) => v + 1); void reload(); }} />
+        )}
+      </>
+    );
+  }
 
   return (
     <>
@@ -53,6 +86,13 @@ export default function Orders() {
           </button>
         </div>
       </div>
+      {tabs}
+      {pos.data && !pos.data.pos && (
+        <div className="notice pos-off" role="status">
+          <span>Clover isn't connected, so new orders don't come in on their own. Scan the customer receipts to add them.</span>
+          <button className="btn small primary" onClick={() => setParams({ tab: "scan" })}>Scan receipts</button>
+        </div>
+      )}
       {notice && <p className="notice">{notice}</p>}
       {error && <p className="error">{error}</p>}
       {ordering && pos.data?.pos && (

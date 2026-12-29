@@ -96,12 +96,12 @@ class ReceivingError(ValueError):
 # --- Upload and AI reading ------------------------------------------------------------------------------
 
 
-def check_file(content_type: str | None, data: bytes) -> str:
+def check_file(content_type: str | None, data: bytes, what: str = "invoice") -> str:
     kind = (content_type or "").split(";")[0].strip().lower()
     if kind == "image/jpg":
         kind = "image/jpeg"
     if kind not in IMAGE_TYPES and kind != PDF_TYPE:
-        raise ReceivingError("Upload a photo (JPEG, PNG, WebP) or a PDF of the invoice")
+        raise ReceivingError(f"Upload a photo (JPEG, PNG, WebP) or a PDF of the {what}")
     if not data:
         raise ReceivingError("The file is empty")
     if len(data) > get_settings().invoice_max_mb * 1024 * 1024:
@@ -122,7 +122,8 @@ async def create_scan(session: AsyncSession, location: Location, user_id: str, f
     return scan
 
 
-def _file_block(content_type: str, data: bytes) -> dict:
+def file_block(content_type: str, data: bytes) -> dict:
+    """The photo or PDF as a message block for Claude (also used for customer receipts)."""
     encoded = base64.standard_b64encode(data).decode()
     if content_type == PDF_TYPE:
         return {"type": "document", "source": {"type": "base64", "media_type": PDF_TYPE, "data": encoded}}
@@ -149,7 +150,7 @@ async def read_invoice(session: AsyncSession, scan: InvoiceScan) -> InvoiceScan:
         model=model,
         system=[{"type": "text", "text": INVOICE_SYSTEM, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": [
-            _file_block(scan.content_type, data),
+            file_block(scan.content_type, data),
             {"type": "text", "text": "Read this invoice and call record_invoice."},
         ]}],
         tools=[INVOICE_TOOL],
@@ -749,4 +750,7 @@ async def purge_old_files(session: AsyncSession) -> int:
 
 @handler("purge_invoice_files")
 async def handle_purge(session: AsyncSession, payload: dict) -> None:
+    from app.services import order_scans  # customer receipt images are kept for the same time
+
     await purge_old_files(session)
+    await order_scans.purge_old_files(session)

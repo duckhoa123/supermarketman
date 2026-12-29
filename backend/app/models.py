@@ -712,6 +712,32 @@ class MenuImport(TimestampMixin, Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
+class OrderScan(TimestampMixin, Base):
+    """Customer order receipts photographed or uploaded while the POS can't send orders (e.g. Clover disconnected).
+
+    processing -> review (AI read the receipts; a person checks each order) -> confirmed (saved as orders, like
+    POS orders: sales, reports and stock through recipes) | failed | discarded. One file can hold several receipts.
+    The image is kept for INVOICE_FILE_DAYS, the orders forever.
+    """
+
+    __tablename__ = "order_scans"
+    __table_args__ = (Index("ix_order_scans_location_created", "location_id", "created_at"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    location_id: Mapped[str] = mapped_column(ForeignKey("locations.id", ondelete="CASCADE"))
+    uploaded_by: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="processing")
+    file_name: Mapped[str | None] = mapped_column(String(300))
+    content_type: Mapped[str | None] = mapped_column(String(100))
+    file_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    # Draft orders while in review (see services.order_scans.draft_order); after confirming, as saved.
+    orders: Mapped[list] = mapped_column(JSON, default=list)
+    warnings: Mapped[list] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(Text)
+    order_ids: Mapped[list] = mapped_column(JSON, default=list)  # the orders it saved
+    confirmed_by: Mapped[str | None] = mapped_column(String(64))
+    confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
 class InvoiceScan(TimestampMixin, Base):
     """A supplier invoice photographed or uploaded when a delivery arrives.
 
