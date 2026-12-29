@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import PasswordForm from "../components/PasswordForm";
 import PosImport from "../components/PosImport";
 import { useApp } from "../context";
 import { useApi } from "../hooks";
 import { api, type IntegrationRow } from "../lib/api";
+import { devMode } from "../lib/auth";
 import { timeAgo } from "../lib/format";
 import RestaurantProfile from "../components/RestaurantProfile";
 
@@ -328,6 +330,14 @@ export default function Settings() {
             </button>
           </div>
         </section>
+
+        {!devMode && (
+          <section className="panel stack">
+            <h2>Password</h2>
+            <p className="small muted">Set or change the password for {me.email}. Sign in with it on any device to see the same restaurant.</p>
+            <PasswordForm email={me.email} onSaved={() => setNotice("Password saved.")} />
+          </section>
+        )}
         <RestaurantProfile />
       </div>
     </>

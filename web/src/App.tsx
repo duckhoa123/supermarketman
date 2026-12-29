@@ -6,7 +6,8 @@ import { WorkProvider, useAgentHome } from "./components/WorkProvider";
 import { AppContext, MeContext } from "./context";
 import { useIsPhone } from "./hooks";
 import { api, API_URL, ApiError, type AgentKind, type Me } from "./lib/api";
-import { getToken, onAuthChange, signOut } from "./lib/auth";
+import { doneResettingPassword, getToken, isResettingPassword, onAuthChange, signOut } from "./lib/auth";
+import PasswordForm from "./components/PasswordForm";
 import {
   captureCloverLaunch, captureWebsiteLink, cartToParam, initialMode, pendingCloverLaunch, storeMode, takeWebsiteLink,
 } from "./lib/mode";
@@ -67,6 +68,7 @@ export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [mode, setModeState] = useState<AgentKind | null>(null);
   const [error, setError] = useState("");
+  const [resetting, setResetting] = useState(isResettingPassword);
 
   const refreshMe = useCallback(async () => {
     if (!(await getToken())) {
@@ -143,6 +145,19 @@ export default function App() {
       </div>
     );
 
+  if (resetting) {
+    const done = () => { doneResettingPassword(); setResetting(false); };
+    return (
+      <div className="center">
+        <div className="card-narrow">
+          <h1>Choose a new password</h1>
+          <p className="muted">For {me.email}. Use it with this email on any device.</p>
+          <PasswordForm email={me.email} onSaved={done} />
+          <button type="button" className="linkish small" style={{ alignSelf: "flex-start" }} onClick={done}>Not now</button>
+        </div>
+      </div>
+    );
+  }
   if (mode === null) return <Agents me={me} current={null} onPick={setMode} refreshMe={refreshMe} />;
   if (mode === "restaurant_manager" && me.locations.length === 0)
     return <Onboarding onDone={refreshMe} demoAvailable={me.demo_available} onBack={() => setMode(null)} />;

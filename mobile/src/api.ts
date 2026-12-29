@@ -25,18 +25,53 @@ export async function getToken(): Promise<string | null> {
   return email ? `dev:${email}` : null;
 }
 
-export async function signIn(email: string): Promise<string> {
-  if (supabase) {
-    const { error } = await supabase.auth.signInWithOtp({ email });
-    if (error) throw new Error(error.message);
-    return "Check your email for a sign-in link, then come back to the app.";
-  }
+/** Development only (no Supabase set up): any email, no password. */
+export async function devSignIn(email: string): Promise<string> {
   await AsyncStorage.setItem(DEV_KEY, email.trim().toLowerCase());
   return "";
 }
 
+/** Supabase's messages in words that say what to do next. */
+function friendly(error: { message: string; code?: string }): Error {
+  const m = error.message.toLowerCase();
+  if (error.code === "invalid_credentials" || m.includes("invalid login credentials")) {
+    return new Error("Wrong email or password. If you've only used an email link or Google before, choose \"Forgot password?\" to set one.");
+  }
+  if (error.code === "email_not_confirmed" || m.includes("email not confirmed")) {
+    return new Error("Confirm your email first: open the link we sent when you created the account.");
+  }
+  return new Error(error.message);
+}
+
+export async function signInWithPassword(email: string, password: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) throw friendly(error);
+}
+
+/** Returns a message to show, or "" when the account is ready and signed in. */
+export async function createAccount(email: string, password: string): Promise<string> {
+  if (!supabase) return "";
+  const { data, error } = await supabase.auth.signUp({ email, password });
+  if (error) throw friendly(error);
+  // An email that already has an account comes back with no identities (and no email is sent).
+  if (data.user && data.user.identities?.length === 0) {
+    throw new Error("This email already has an account. Sign in, or choose \"Forgot password?\" to set a password.");
+  }
+  return data.session ? "" : "Check your email and open the link to confirm your account, then sign in here.";
+}
+
+export async function sendPasswordReset(email: string): Promise<string> {
+  if (!supabase) return "";
+  // The link opens the web app (Supabase's Site URL), where the new password is chosen.
+  const { error } = await supabase.auth.resetPasswordForEmail(email);
+  if (error) throw friendly(error);
+  return "If that email has an account, a link to choose a new password is on its way. Then sign in here with it.";
+}
+
 export async function signOut(): Promise<void> {
-  if (supabase) await supabase.auth.signOut();
+  // This device only: the default signs the person out everywhere.
+  if (supabase) await supabase.auth.signOut({ scope: "local" });
   await AsyncStorage.removeItem(DEV_KEY);
 }
 
