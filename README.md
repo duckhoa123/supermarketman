@@ -12,6 +12,8 @@ One platform for Vancouver with three connected agents. Everyone picks an avatar
 
 **Receiving.** When a delivery arrives, staff photograph the supplier invoice (or upload the PDF). Claude reads the supplier, invoice number, date and every line; the app matches each line to a stock item (remembered from earlier invoices, otherwise by name) and shows the price change against the last delivery. After a person checks and confirms, the lines go into the receiving log sheet (filter, search, download as CSV), tracked stock goes up (with pack sizes, e.g. 24 bottles per case), and any price change of 3% or more is announced by the Restaurant Manager, with what it costs per week at the usual order volume. The agent can also answer "which supplier prices went up?" from the same data.
 
+**Scan customer receipts.** When the POS can't send orders (for example while Clover is disconnected), staff photograph customer receipts or order dockets under Orders → Scan receipts; one photo can hold several. Claude reads each receipt (number, date and time, table, staff, items, discount, tax, tip, total, paid / refunded / void); the app matches each item to a menu item by name and flags totals that don't add up. After a person checks and saves, each receipt becomes an order like a POS order, so sales, reports, forecasts and stock (through recipes) include it. A receipt that prints its Clover order id is saved under that id, so when Clover reconnects and syncs the same order it updates it instead of counting it twice; scanning the same receipt again updates it too.
+
 One order touches all three: a customer orders, the restaurant accepts and marks it ready, the nearest on-shift driver gets the job, the customer is kept updated and can tip, the meal lands in their nutrition log, and the restaurant's reports count it. Agents prepare actions, but anything that sends, posts, orders, books or charges waits for a person to tap confirm.
 
 "Pass" is a working name; rename it in `web/index.html`, `web/public/manifest.webmanifest` and `mobile/app.json`.
@@ -153,6 +155,7 @@ Live sites are served by `api` at `https://<api address>/sites/<web address>`. T
 | `/locations/{id}/memory`, `/agents/{agent}/memory` (`GET`, `POST`, `DELETE /{memory_id}`) | What the agent remembers for this person |
 | `GET /locations/{id}/agent-access`, `GET /agents/{agent}/access` | What the agent can reach, and AI spend this month |
 | `POST /locations/{id}/invoices` (photo or PDF), `GET/PUT /invoices/{scan}`, `/invoices/{scan}/confirm` | Scan, check and confirm a delivery invoice |
+| `POST /locations/{id}/order-scans` (photo or PDF), `GET/PUT /order-scans/{scan}`, `/order-scans/{scan}/confirm` | Scan customer receipts, check them and save them as orders |
 | `GET /locations/{id}/receiving-log` (`?format=csv`), `/price-changes`, `/price-history` | Receiving log sheet and supplier price tracking |
 | `/locations/{id}/website` (`/draft`, `/template`, `/preview`, `/publish`, `/discard`, `/versions`, `/settings`, `/images`, `/write-copy`) | Website editor |
 | `GET /sites/{slug}` | A restaurant's live website |

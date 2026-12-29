@@ -1358,3 +1358,20 @@ button.mi-stat:hover { border-color: var(--basil); }
   .ct-match-col { width: 48px; }
   .ct-table td:first-child { min-width: 90px; }
 }
+
+/* Orders → Scan receipts: one card per receipt read off a photo */
+.receipt-card.is-off { opacity: .65; }
+.receipt-head { display: grid; grid-template-columns: 1.2fr 1fr 1fr .8fr 1.2fr; gap: 10px; }
+@media (max-width: 700px) { .receipt-head { grid-template-columns: 1fr 1fr; } }
+.receipt-lines td { vertical-align: top; }
+.receipt-lines .input.num { width: 84px; text-align: right; }
+.receipt-lines .input.qty { width: 64px; }
+.receipt-lines td:first-child .input { min-width: 130px; }
+.receipt-lines td:nth-child(2) .select { min-width: 180px; }
+.receipt-lines th, .receipt-lines td { padding-left: 6px; padding-right: 6px; }
+.notice.pos-off { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; text-align: left; flex-wrap: wrap; }
+.receipt-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; max-width: 640px; margin-left: auto; }
+.receipt-totals .input { text-align: right; }
+@media (max-width: 600px) { .receipt-totals { grid-template-columns: 1fr 1fr; } }
+.receipt-warnings { margin: 0; padding-left: 18px; color: var(--ink-2, inherit); display: flex; flex-direction: column; gap: 4px; }
+.warn-text { color: #9a5b00; margin: 0; }

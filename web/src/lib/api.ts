@@ -492,6 +492,31 @@ export type DraftLine = {
   change_pct?: number | null;
 };
 
+/** A customer receipt line read off a scan, matched to a menu item when it can be. */
+export type ScanLine = {
+  name: string; qty: number; unit_price_cents: number; total_cents: number;
+  item_id: string | null; match: string | null;
+};
+
+/** One customer order read off a receipt, as checked before it's saved. */
+export type ScanOrder = {
+  key: string; include: boolean; receipt_number: string | null; pos_order_id: string | null;
+  day: string | null; time: string | null; table: string | null; employee: string | null; guests: number | null;
+  payment: string | null; status: "paid" | "open" | "refunded" | "void"; lines: ScanLine[];
+  subtotal_cents: number | null; discount_cents: number; tax_cents: number; tip_cents: number; total_cents: number | null;
+  warnings: string[]; existing: string | null;
+};
+
+/** A photo or PDF of customer receipts, scanned while the POS can't send orders. */
+export type OrderScan = {
+  id: string; status: "processing" | "review" | "confirmed" | "failed" | "discarded";
+  file_name: string | null; content_type: string | null; created_at: string | null; confirmed_at: string | null;
+  orders: ScanOrder[]; warnings: string[]; error: string | null; order_ids: string[];
+  order_count: number; total_cents: number; total: string;
+};
+
+export type ScanMenuItem = { id: string; name: string; category: string | null; price_cents: number };
+
 export type InvoiceScan = {
   id: string;
   status: "processing" | "review" | "confirmed" | "failed" | "discarded";

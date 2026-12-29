@@ -2,12 +2,13 @@
 
 import io
 import json
-from datetime import date
+from datetime import date, timedelta
 
 from openpyxl import Workbook
 from sqlalchemy import func, select
 
-from app.models import DailySales, Item, ItemSalesDaily, Order
+from app.models import DailySales, Item, ItemSalesDaily, Location, Order
+from app.services.inventory import local_today
 from tests.conftest import INTRUDER, OWNER
 
 
@@ -133,6 +134,18 @@ async def test_owner_can_fix_columns_and_bad_files_are_explained(client, demo_lo
     assert junk.status_code == 422 and "doesn't look like" in junk.json()["detail"]
 
 
+def _period(d: date) -> str:
+    """A Clover report's one-day period line, e.g. "Nov 10, 2026 12:00 a.m. - Nov 10, 2026 11:59 p.m."."""
+    day = f"{d:%b} {d.day}, {d.year}"
+    return f"{day} 12:00 a.m. - {day} 11:59 p.m."
+
+
+async def _demo_day(session, location_id: str) -> date:
+    """A day that still has the demo restaurant's sample orders (the demo covers the last 35 days), so the
+    check that refuses to mix a report with sample sales doesn't depend on today's date."""
+    return local_today(await session.get(Location, location_id)) - timedelta(days=3)
+
+
 def _sales_report(period: str | None) -> bytes:
     hours = [f"{h % 12 or 12}:00 {'a.m.' if h < 12 else 'p.m.'}" for h in range(24)]
     def by_hour(vals: dict[int, float]):
@@ -153,8 +166,9 @@ def _sales_report(period: str | None) -> bytes:
 
 
 async def test_clover_sales_report_fills_in_a_days_totals(client, session, demo_location_id):
-    one = _sales_report("Nov 10, 2026 12:00 a.m. - Nov 10, 2026 11:59 p.m.")
-    blocked = await _post(client, demo_location_id, "", "Sales Report.xlsx", one, day="2026-11-10")
+    one = _sales_report(_period(date(2026, 11, 10)))
+    recent = _sales_report(_period(await _demo_day(session, demo_location_id)))
+    blocked = await _post(client, demo_location_id, "", "Sales Report.xlsx", recent)
     assert blocked.status_code == 422 and "demo data" in blocked.json()["detail"]
     await client.post(f"/locations/{demo_location_id}/demo-data/clear", headers=OWNER)
     p = (await _post(client, demo_location_id, "/preview", "Sales Report.xlsx", one)).json()
@@ -186,15 +200,19 @@ async def test_clover_sales_report_fills_in_a_days_totals(client, session, demo_
     assert p["multi_day"] is True and any("one day at a time" in w for w in p["warnings"])
 
 
-ITEM_SALES = _xlsx({"Item Sales": [
-    ["Item Sales"], ["Nov 11, 2026 12:00 a.m. - Nov 11, 2026 11:59 p.m."],
-    ["Requested on: Wed, Nov 11, 2026, 8:50 p.m."], [],
-    ["Item", "Category", "Items sold", "Gross sales", "Discounts", "Refunds", "Net sales"],
-    ["Beef pho", "Noodles", 18, 342.0, 0, 0, 342.0],
-    ["Spring rolls", "Starters", 9, 81.0, -5.0, 0, 76.0],
-    ["Beef pho", "Noodles", 2, 38.0, 0, 0, 38.0],
-    ["Total", "", 29, 461.0, -5.0, 0, 456.0],
-]})
+def _item_sales(period: str) -> bytes:
+    return _xlsx({"Item Sales": [
+        ["Item Sales"], [period],
+        ["Requested on: Wed, Nov 11, 2026, 8:50 p.m."], [],
+        ["Item", "Category", "Items sold", "Gross sales", "Discounts", "Refunds", "Net sales"],
+        ["Beef pho", "Noodles", 18, 342.0, 0, 0, 342.0],
+        ["Spring rolls", "Starters", 9, 81.0, -5.0, 0, 76.0],
+        ["Beef pho", "Noodles", 2, 38.0, 0, 0, 38.0],
+        ["Total", "", 29, 461.0, -5.0, 0, 456.0],
+    ]})
+
+
+ITEM_SALES = _item_sales(_period(date(2026, 11, 11)))
 
 
 async def test_item_sales_report_records_what_sold_that_day(client, session, demo_location_id):
@@ -203,7 +221,8 @@ async def test_item_sales_report_records_what_sold_that_day(client, session, dem
     cols = p["columns"]
     assert (cols[p["mapping"]["name"]], cols[p["mapping"]["qty"]], cols[p["mapping"]["revenue"]]) == (
         "Item", "Items sold", "Net sales")
-    blocked = await _post(client, demo_location_id, "", "Item sales.xlsx", ITEM_SALES)
+    recent = _item_sales(_period(await _demo_day(session, demo_location_id)))
+    blocked = await _post(client, demo_location_id, "", "Item sales.xlsx", recent)
     assert blocked.status_code == 422 and "demo data" in blocked.json()["detail"]
     await client.post(f"/locations/{demo_location_id}/demo-data/clear", headers=OWNER)
     r = (await _post(client, demo_location_id, "", "Item sales.xlsx", ITEM_SALES)).json()
