@@ -1,4 +1,4 @@
-"""Prep lists (Menu → Prep items → Prep list): count the prep on hand, get what to make for a day from sales, send
+"""Prep lists (Menu → Prep list): count the prep on hand, get what to make for a day from sales, send
 the list to someone, and tick it off. The sender hears when it's all done."""
 
 from datetime import date, timedelta

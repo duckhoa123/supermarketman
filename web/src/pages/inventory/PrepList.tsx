@@ -39,7 +39,7 @@ export default function PrepListPanel() {
   const lists = useApi<{ lists: PrepListT[]; me: string }>(`${base}/prep-lists`);
   const [notice, setNotice] = useState("");
   const open = params.get("list");
-  // Keep the rest of the address (Menu → Prep items → Prep list) and only change which list is open.
+  // Keep the rest of the address (Menu → Prep list) and only change which list is open.
   const go = (list: string | null) => setParams((prev) => {
     const n = new URLSearchParams(prev);
     if (list) n.set("list", list); else n.delete("list");

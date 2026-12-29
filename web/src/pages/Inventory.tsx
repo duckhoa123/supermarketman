@@ -50,7 +50,7 @@ export default function Inventory() {
   }, []);
 
   if (moved) return <Navigate replace to="/menu-items" />;
-  // The prep list moved to Menu → Prep items → Prep list (older alerts link here).
+  // The prep list moved to Menu → Prep list (older alerts link here).
   if (asked === "prep") return <Navigate replace to={`/menu-items?kind=prep&view=list${params.get("list") ? `&list=${params.get("list")}` : ""}`} />;
   return (
     <>

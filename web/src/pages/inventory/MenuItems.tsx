@@ -51,10 +51,10 @@ export default function MenuItems() {
   const [viewing, setViewing] = useState<string | null>(null);
   // Menu items, or prep items (their cards, or the prep list): in the address, so alerts can link straight there.
   const [params, setParams] = useSearchParams();
-  const kind: "menu" | "prep" = params.get("kind") === "prep" ? "prep" : "menu";
-  const prepView: "items" | "list" = params.get("view") === "list" ? "list" : "items";
-  const setKind = (k: "menu" | "prep") => setParams(k === "prep" ? { kind: "prep" } : {});
-  const setPrepView = (v: "items" | "list") => setParams(v === "list" ? { kind: "prep", view: "list" } : { kind: "prep" });
+  // The prep list keeps its first address (kind=prep&view=list), which alerts already link to.
+  const kind: "menu" | "prep" | "list" = params.get("kind") !== "prep" ? "menu" : params.get("view") === "list" ? "list" : "prep";
+  const setKind = (k: "menu" | "prep" | "list") =>
+    setParams(k === "list" ? { kind: "prep", view: "list" } : k === "prep" ? { kind: "prep" } : {});
   const [newPrep, setNewPrep] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -134,18 +134,12 @@ export default function MenuItems() {
       <div className="seg kind-seg" role="tablist" aria-label="Show">
         <button role="tab" aria-selected={kind === "menu"} className={kind === "menu" ? "on" : ""} onClick={() => setKind("menu")}>Menu items <b>{d.menu.length}</b></button>
         <button role="tab" aria-selected={kind === "prep"} className={kind === "prep" ? "on" : ""} onClick={() => setKind("prep")}>Prep items <b>{d.prep.length}</b></button>
+        <button role="tab" aria-selected={kind === "list"} className={kind === "list" ? "on" : ""} onClick={() => setKind("list")}>Prep list</button>
       </div>
 
-      {kind === "prep" && (
-        // One sub-tab: Prep list. Prep items (above) goes back to the prep item cards.
-        <div className="seg sub-seg" role="tablist" aria-label="Prep items">
-          <button role="tab" aria-selected={prepView === "list"} className={prepView === "list" ? "on" : ""}
-            onClick={() => setPrepView(prepView === "list" ? "items" : "list")}>Prep list</button>
-        </div>
-      )}
-      {kind === "prep" && prepView === "list" && <PrepListPanel />}
+      {kind === "list" && <PrepListPanel />}
 
-      {kind === "prep" && prepView === "items" && (
+      {kind === "prep" && (
         <>
           <div className="spread inv-toolbar">
             <FilterBar fields={prepFields} conditions={prepConds} onChange={(c) => { setPrepConds(c); keep("prep", c); }}>
