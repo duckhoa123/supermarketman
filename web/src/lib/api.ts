@@ -66,12 +66,35 @@ export type Proposal = {
     | "purchase_order"
     | "customer_order"
     | "booking"
-    | "nutrition_goals";
+    | "nutrition_goals"
+    | "menu_items"
+    | "menu_item_change"
+    | "inventory_item"
+    | "waste"
+    | "table_booking"
+    | "prep_list"
+    | "invoice_scan"
+    | "receipt_scan";
   label: string;
+  /** Short facts shown on the card, one per line. */
+  details?: string[];
+  menu_items?: { name: string; price_cents: number; price: string; category: string | null }[];
+  changes?: { name?: string; price_cents?: number; category?: string };
+  /** Bodies for the endpoint each card calls when it's approved. */
+  stock_item?: Record<string, unknown>;
+  waste?: Record<string, unknown>;
+  table_booking?: Record<string, unknown>;
+  prep_list?: Record<string, unknown>;
+  // invoice_scan / receipt_scan
+  scan_id?: string;
+  /** Nothing on it needs checking, so it can be saved from the card. */
+  ready?: boolean;
+  more_lines?: number;
+  warnings?: string[];
   // purchase_order
   purchase_order_id?: string;
   supplier?: string;
-  lines?: { name: string; qty: number; unit?: string | null }[];
+  lines?: { name: string; qty: number; unit?: string | null; price?: string }[];
   // customer_order / booking
   restaurant_id?: string;
   restaurant?: string;
@@ -94,7 +117,10 @@ export type Proposal = {
   params?: Record<string, unknown>;
 };
 
-export type ChatBody = { message: string; conversation_id?: string; deep?: boolean; lat?: number; lng?: number };
+/** A photo or PDF attached to a chat message. */
+export type ChatPhoto = { id: string; content_type: string; name: string | null };
+
+export type ChatBody = { message: string; photo_ids?: string[]; conversation_id?: string; deep?: boolean; lat?: number; lng?: number };
 
 /** The chat endpoint for an agent: per restaurant for the Restaurant Manager, per person for the others. */
 export function chatPath(agent: AgentKind, locationId?: string): string {

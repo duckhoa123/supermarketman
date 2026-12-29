@@ -15,7 +15,7 @@ import hashlib
 import json
 import logging
 import re
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from difflib import SequenceMatcher
 from zoneinfo import ZoneInfo
 
@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import Item, Location, Order, OrderLine, OrderScan
+from app.models import Item, Location, Order, OrderLine, OrderScan, utcnow
 from app.money import fmt_money
 from app.services.jobs import enqueue, handler
 from app.services.receiving import ReceivingError, check_file, file_block
@@ -271,14 +271,17 @@ def _local_day(location: Location, when: datetime) -> str:
 
 
 async def create_scan(session: AsyncSession, location: Location, user_id: str, file_name: str | None,
-                      content_type: str | None, data: bytes) -> OrderScan:
+                      content_type: str | None, data: bytes, *, read_now: bool = False) -> OrderScan:
+    """read_now: the caller reads it itself (from the chat); the queued job is only a fallback if that's cut off."""
     kind = check_file(content_type, data, what="receipt")
     scan = OrderScan(location_id=location.id, uploaded_by=user_id, status="processing",
                      file_name=(file_name or "receipt")[:300], content_type=kind, file_bytes=data,
                      orders=[], warnings=[], order_ids=[])
     session.add(scan)
     await session.flush()
-    await enqueue(session, "read_receipts", {"scan_id": scan.id}, dedupe_key=f"read_receipts:{scan.id}", max_attempts=3)
+    await enqueue(session, "read_receipts", {"scan_id": scan.id}, max_attempts=3,
+                  run_at=utcnow() + timedelta(minutes=10) if read_now else None,
+                  dedupe_key=f"read_receipts:{scan.id}" + (":late" if read_now else ""))
     await session.commit()
     return scan
 
@@ -444,8 +447,6 @@ def scan_out(scan: OrderScan, currency: str) -> dict:
 
 async def purge_old_files(session: AsyncSession) -> int:
     """Receipt images go after INVOICE_FILE_DAYS, like invoice images; the orders stay."""
-    from datetime import timedelta
-
     from sqlalchemy import update
 
     cutoff = datetime.now(ZoneInfo("UTC")) - timedelta(days=get_settings().invoice_file_days)

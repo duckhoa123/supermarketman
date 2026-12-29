@@ -26,7 +26,8 @@ from app.agent.prompts import AGENT_SYSTEM, CUSTOMER_SYSTEM, DRIVER_SYSTEM, cont
 from app.agent.router import choose_model
 from app.agent.tools import TOOLS, ToolContext, ToolError, execute_tool, with_cache
 from app.config import get_settings
-from app.models import AIUsage, Conversation, Integration, Message, utcnow
+from app.services.receiving import file_block
+from app.models import AIUsage, ChatPhoto, Conversation, Integration, Message, utcnow
 
 log = logging.getLogger(__name__)
 
@@ -122,6 +123,11 @@ async def _system(session: AsyncSession, spec: AgentSpec, ctx: ToolContext) -> l
             {"type": "text", "text": dynamic}]
 
 
+def photo_note(ids: list[str]) -> str:
+    """How the agent refers to attached photos; earlier ones aren't shown to it again, but can still be read by id."""
+    return f"[Attached photos, in order: {', '.join(ids)}]" if ids else ""
+
+
 async def _history(session: AsyncSession, conversation_id: str) -> list[dict]:
     rows = list(
         await session.scalars(
@@ -132,6 +138,7 @@ async def _history(session: AsyncSession, conversation_id: str) -> list[dict]:
     msgs = []
     for m in reversed(rows):
         text = "".join(b.get("text", "") for b in m.content if b.get("type") == "text").strip()
+        text = "\n".join(filter(None, [text, photo_note([b["id"] for b in m.content if b.get("type") == "photo"])]))
         if text:
             msgs.append({"role": m.role, "content": text})
     # The API expects the conversation to start with a user turn and alternate.
@@ -160,6 +167,7 @@ async def run_chat(
     driver=None,
     position: tuple[float, float] | None = None,
     deep: bool = False,
+    photos: list[ChatPhoto] | None = None,
 ) -> AsyncIterator[dict]:
     """Yields events: meta, text (delta), tool, action, done, error."""
     settings = get_settings()
@@ -168,9 +176,11 @@ async def run_chat(
     conversation_id = conversation.id
     location_id = location.id if location is not None else None
     history = await _history(session, conversation_id)
-    session.add(Message(conversation_id=conversation.id, role="user", content=[{"type": "text", "text": text}]))
+    photos = photos or []
+    session.add(Message(conversation_id=conversation.id, role="user", content=[{"type": "text", "text": text}] + [
+        {"type": "photo", "id": p.id, "content_type": p.content_type, "name": p.file_name} for p in photos]))
     if not conversation.title:
-        conversation.title = text[:80]
+        conversation.title = text[:80] or "Photo"
     await session.commit()
 
     if location_id:
@@ -187,7 +197,13 @@ async def run_chat(
     ctx = ToolContext(session=session, user_id=user_id, location=location, agent=agent, driver=driver,
                       position=position)
     system = await _system(session, spec, ctx)
-    messages = history + [{"role": "user", "content": text}]
+    content: str | list[dict] = text
+    if photos:
+        rows = dict((await session.execute(select(ChatPhoto.id, ChatPhoto.file_bytes).where(
+            ChatPhoto.id.in_([p.id for p in photos])))).all())
+        content = [file_block(p.content_type, rows[p.id]) for p in photos]
+        content.append({"type": "text", "text": "\n".join(filter(None, [text, photo_note([p.id for p in photos])]))})
+    messages = history + [{"role": "user", "content": content}]
     total = Usage()
     answer_parts: list[str] = []
 

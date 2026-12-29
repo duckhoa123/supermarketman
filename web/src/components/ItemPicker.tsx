@@ -51,7 +51,12 @@ export default function ItemPicker({ items, itemId, itemName, newName, suggestio
       <input className="input" role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list"
         aria-label="Matched inventory" aria-activedescendant={open ? `${id}-${active}` : undefined} disabled={disabled}
         value={value} placeholder="Search your inventory, or type a name to add it"
-        onFocus={(e) => { setOpen(true); setActive(0); e.target.select(); }}
+        onFocus={(e) => {
+          setOpen(true);
+          // Start on what's already chosen (or the suggested name), so Enter without typing never switches items.
+          setActive(offer ? 0 : options.findIndex((o) => o.kind === "item" && o.item.id === itemId));
+          e.target.select();
+        }}
         onBlur={() => window.setTimeout(() => {
           setOpen(false);
           if (typing) {

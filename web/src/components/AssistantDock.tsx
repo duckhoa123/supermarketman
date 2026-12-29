@@ -43,7 +43,8 @@ export default function AssistantDock({ config, popup, hidden = false, children 
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // A dialog open over the chat (checking an invoice) closes first.
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector(".sb-modal-back") && setOpen(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);

@@ -29,6 +29,13 @@ const RESTAURANT_TOOLS: Record<string, string> = {
   get_receiving_log: "Checked deliveries",
   get_price_changes: "Checked supplier prices",
   get_price_history: "Looked up price history",
+  propose_menu_items: "Prepared menu items",
+  propose_menu_item_change: "Prepared a menu change",
+  propose_inventory_item: "Prepared an inventory item",
+  propose_waste: "Prepared a waste entry",
+  propose_table_booking: "Prepared a booking",
+  propose_prep_list: "Prepared a prep list",
+  read_photo: "Read your photo",
   remember: "Saved a note",
   forget: "Forgot a note",
 };
@@ -71,12 +78,13 @@ export function useRestaurantChat(): ChatConfig {
   return {
     path: chatPath("restaurant_manager", location.id),
     profile,
-    greeting: `Hi, I'm ${profile?.display_name ?? "your manager"}. Ask me anything about ${location.name}: sales, stock, staff, suppliers, bookings or reviews.`,
+    greeting: `Hi, I'm ${profile?.display_name ?? "your manager"}. Ask me anything about ${location.name}: sales, stock, staff, suppliers, bookings or reviews. I can also add menu items, log waste, book tables and make prep lists, or read a photo of an invoice or receipt. I always check with you before anything changes.`,
     starters: RESTAURANT_STARTERS,
     toolLabels: RESTAURANT_TOOLS,
     placeholder: `Message ${profile?.display_name ?? "your manager"}`,
     locationId: location.id,
     allowDeep: true,
+    photosPath: `/locations/${location.id}/chat/photos`,
   };
 }
 

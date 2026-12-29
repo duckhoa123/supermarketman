@@ -1374,3 +1374,17 @@ button.mi-stat:hover { border-color: var(--basil); }
 @media (max-width: 600px) { .receipt-totals { grid-template-columns: 1fr 1fr; } }
 .receipt-warnings { margin: 0; padding-left: 18px; color: var(--ink-2, inherit); display: flex; flex-direction: column; gap: 4px; }
 .warn-text { color: #9a5b00; margin: 0; }
+
+/* Photos in the chat */
+.composer.has-attach { grid-template-columns: auto 1fr auto; }
+.composer-attach { width: 42px; height: 42px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--basil-strong); cursor: pointer; }
+.composer-attach:hover { background: var(--basil-tint); }
+.composer-attach:disabled { opacity: 0.45; cursor: default; }
+.composer-photos { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.composer-photo { position: relative; }
+.composer-photo img { width: 60px; height: 60px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.composer-photo button { position: absolute; top: -7px; right: -7px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); line-height: 1; cursor: pointer; }
+.chat-photos { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-photos:not(:last-child) { margin-bottom: 6px; }
+.chat-photo { max-width: 180px; max-height: 200px; border-radius: 10px; display: block; }
+.chat-file { display: inline-block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 0.85rem; }

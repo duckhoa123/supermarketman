@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent import tools_actions
 from app.models import CustomerOrder, Driver, Item, Location, Review, Supplier, User
 from app.money import PERIODS, resolve_period
 from app.services import analytics, forecast, guests, marketing, purchasing, receiving, reports
@@ -251,7 +252,7 @@ def with_cache(tools: list[dict]) -> list[dict]:
     return [*tools[:-1], {**tools[-1], "cache_control": {"type": "ephemeral"}}]
 
 
-TOOLS = with_cache(RESTAURANT_TOOLS)
+TOOLS = with_cache(RESTAURANT_TOOLS + tools_actions.ACTION_TOOLS)
 
 
 @dataclass
@@ -291,6 +292,8 @@ def _parse_day(value: str, loc: Location):
 async def execute_tool(name: str, args: dict, ctx: ToolContext) -> dict:
     s, loc = ctx.session, ctx.location
     try:
+        if name in tools_actions.ACTION_TOOL_NAMES:
+            return await tools_actions.execute(name, args, ctx)
         if name == "get_sales_summary":
             compare = args.get("compare", "previous")
             return await analytics.sales_summary(s, loc, args.get("period", "today"),

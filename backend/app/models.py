@@ -712,6 +712,24 @@ class MenuImport(TimestampMixin, Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
+class ChatPhoto(Base):
+    """A photo or PDF attached to a chat with the Restaurant Manager. Only the person who sent it can see it. If the
+    agent reads it as an invoice or receipt, `scan_id` is that InvoiceScan or OrderScan. Deleted after
+    INVOICE_FILE_DAYS, like invoice images."""
+
+    __tablename__ = "chat_photos"
+    __table_args__ = (Index("ix_chat_photos_location_created", "location_id", "created_at"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    location_id: Mapped[str] = mapped_column(ForeignKey("locations.id", ondelete="CASCADE"))
+    user_id: Mapped[str] = mapped_column(String(64))
+    file_name: Mapped[str | None] = mapped_column(String(300))
+    content_type: Mapped[str] = mapped_column(String(100))
+    file_bytes: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    scan_kind: Mapped[str | None] = mapped_column(String(16))  # invoice | receipt
+    scan_id: Mapped[str | None] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
 class OrderScan(TimestampMixin, Base):
     """Customer order receipts photographed or uploaded while the POS can't send orders (e.g. Clover disconnected).
 
